@@ -821,6 +821,10 @@ def _apply_loaded_meeting(loaded: Meeting, src: Path) -> None:
     _articles_list.refresh()
     _signatures_preview.refresh()
     add_recent_meeting(src)
+    # Persist any targets seen in this meeting so the autocomplete list
+    # grows organically as the user opens different meetings, not only
+    # when they save.
+    add_known_targets([a.target for a in _meeting.articles if a.target])
     if _templates_menu_refresh is not None:
         _templates_menu_refresh()
     _mark_clean()

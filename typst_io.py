@@ -64,31 +64,41 @@ def _render_constants(meeting: Meeting) -> str:
 
 
 def _render_article(article: Article) -> str:
+    # ui.select(with_input=True) can push None into the bound target field
+    # when the input is cleared; without coercion that would render as the
+    # literal string "None" in the PDF.
+    target = (article.target or "").strip()
     return (
         '#import "../lib/topics.typ": topic\n'
         '#import "../lib/constants.typ": light-accent-color\n'
         "\n"
-        f"#let title = [\n{article.title}\n]\n"
+        f"#let title = [\n{article.title or ''}\n]\n"
         "\n"
-        f"#let body = [\n{article.body}\n]\n"
+        f"#let body = [\n{article.body or ''}\n]\n"
         "\n"
-        f"#let decision = [\n{article.decision}\n]\n"
+        f"#let decision = [\n{article.decision or ''}\n]\n"
         "\n"
-        f"#let articles = [\n{article.legal_refs}\n]\n"
+        f"#let articles = [\n{article.legal_refs or ''}\n]\n"
         "\n"
-        f"#let target = [{article.target}]\n"
+        f"#let target = [{target}]\n"
         "\n"
         "#topic(title, body, decision, articles, target)\n"
     )
 
 
 def _render_main(meeting: Meeting, article_filenames: list[str]) -> str:
+    # ui.select(...).bind_value(member, "attendance") (and other bindings)
+    # can push None into Member fields when cleared; without coercion that
+    # renders as the literal "None" in the PDF.
+    def _f(value) -> str:
+        return (value or "").strip()
+
     members_rows = "\n".join(
-        f"  [{i + 1}], [{m.name}], [{m.role}], [{m.attendance}], [{m.excuse}],"
+        f"  [{i + 1}], [{_f(m.name)}], [{_f(m.role)}], [{_f(m.attendance)}], [{_f(m.excuse)}],"
         for i, m in enumerate(meeting.members)
     )
     signatures_rows = "\n".join(
-        f"  [{i + 1}], [{m.name}], []," for i, m in enumerate(meeting.members)
+        f"  [{i + 1}], [{_f(m.name)}], []," for i, m in enumerate(meeting.members)
     )
     includes = "\n".join(f'#include "articles/{n}"' for n in article_filenames)
     return (
@@ -109,7 +119,7 @@ def _render_main(meeting: Meeting, article_filenames: list[str]) -> str:
         "\n"
         f"{includes}\n"
         "\n"
-        f"#recommendation([\n{meeting.approval_text}\n])\n"
+        f"#recommendation([\n{_f(meeting.approval_text)}\n])\n"
         "#table(\n"
         "  columns: (1cm, 1fr, 1fr),\n"
         "  align: (center, right, center),\n"
@@ -120,8 +130,8 @@ def _render_main(meeting: Meeting, article_filenames: list[str]) -> str:
         f"{signatures_rows}\n"
         ")\n"
         "#closing-notes(\n"
-        f"  invitees: [\n{meeting.invitees}\n],\n"
-        f"  notes: [\n{meeting.closing_notes}\n],\n"
+        f"  invitees: [\n{_f(meeting.invitees)}\n],\n"
+        f"  notes: [\n{_f(meeting.closing_notes)}\n],\n"
         ")\n"
     )
 
@@ -232,7 +242,7 @@ def _extract_content_let(source: str, name: str) -> str:
     end = _find_matching_bracket(source, start)
     if end is None:
         return ""
-    return source[start:end].strip("\n")
+    return source[start:end].strip()
 
 
 _MEMBER_ROW_RE = re.compile(
@@ -252,7 +262,11 @@ def _extract_members(main_typ: str) -> list[Member]:
     end = agenda if agenda >= 0 else len(main_typ)
     members: list[Member] = []
     for m in _MEMBER_ROW_RE.finditer(main_typ, after_header, end):
-        name, role, attendance, excuse = (g.strip() for g in m.groups())
+        # Legacy: meetings saved before render-side coercion may have any
+        # field baked in as the literal string "None". Treat those as empty
+        # so the UI shows a blank field rather than the literal text.
+        cleaned = ["" if g.strip() == "None" else g.strip() for g in m.groups()]
+        name, role, attendance, excuse = cleaned
         members.append(
             Member(name=name, role=role, attendance=attendance, excuse=excuse)
         )
@@ -341,13 +355,19 @@ def read_meeting(src_dir: Path) -> Meeting:
         if not article_path.exists():
             continue
         text = article_path.read_text(encoding="utf-8")
+        # Legacy: meetings saved while the target field could be None had
+        # `#let target = [None]` baked in. Strip it on read so the UI shows
+        # an empty field rather than the literal "None".
+        target = _extract_content_let(text, "target")
+        if target == "None":
+            target = ""
         meeting.articles.append(
             Article(
                 title=_extract_content_let(text, "title"),
                 body=_extract_content_let(text, "body"),
                 decision=_extract_content_let(text, "decision"),
                 legal_refs=_extract_content_let(text, "articles"),
-                target=_extract_content_let(text, "target"),
+                target=target,
             )
         )
 
