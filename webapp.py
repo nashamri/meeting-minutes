@@ -265,8 +265,14 @@ def _refresh_periodic_state() -> None:
 
 
 def _meeting_label_for_path(p: Path) -> str:
-    parts = p.parts
-    return " / ".join(parts[-3:]) if len(parts) >= 3 else p.name
+    # Strip the wrapper segment so the label surfaces the meeting identity
+    # (council name / year / number) instead of ending in "المحضر".
+    parts = list(p.parts)
+    if parts and parts[-1] == _MEETING_SUBDIR:
+        parts.pop()
+    if len(parts) >= 3:
+        return " / ".join(parts[-3:])
+    return "/".join(parts) if parts else p.name
 
 
 # Arabic ordinal feminine forms (1-10 stand-alone, plus the ones-shape used

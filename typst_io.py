@@ -250,15 +250,30 @@ _MEMBER_ROW_RE = re.compile(
     r"\[([^\]]*)\]"
 )
 
+# The 5-column header row of the members table. Distinctive enough to
+# distinguish it from the 3-column signatures table (which would otherwise
+# trip _MEMBER_ROW_RE across pairs of signature rows, producing phantom
+# members with names landing in the "excuse" field).
+_MEMBERS_HEADER_RE = re.compile(
+    r"\[م\]\s*,\s*\[#align\(center\)\[الاسم\]\]\s*,\s*"
+    r"\[الصفة\]\s*,\s*\[حالة الحضور\]\s*,\s*\[سبب التغيب\]\s*,"
+)
+
 
 def _extract_members(main_typ: str) -> list[Member]:
-    after_header = main_typ.find("#meeting-header")
-    if after_header < 0:
-        after_header = 0
-    agenda = main_typ.find("#agenda-section", after_header)
-    end = agenda if agenda >= 0 else len(main_typ)
+    # Anchor on the members table's column-header row rather than on the
+    # template macros (#meeting-header / #agenda-section), which old
+    # hand-written meetings don't have. Stop at the table-closing `)` on
+    # its own line so we never bleed into the signatures table further
+    # down the file.
+    header = _MEMBERS_HEADER_RE.search(main_typ)
+    if header is None:
+        return []
+    start = header.end()
+    close = main_typ.find("\n)", start)
+    end = close if close >= 0 else len(main_typ)
     members: list[Member] = []
-    for m in _MEMBER_ROW_RE.finditer(main_typ, after_header, end):
+    for m in _MEMBER_ROW_RE.finditer(main_typ, start, end):
         # Legacy: meetings saved before render-side coercion may have any
         # field baked in as the literal string "None". Treat those as empty
         # so the UI shows a blank field rather than the literal text.
