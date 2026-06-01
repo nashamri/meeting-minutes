@@ -2910,13 +2910,16 @@ def _templates_menu(meeting: Meeting) -> None:
 def _get_known_committees() -> list[str]:
     """Committee names harvested from recent meetings and saved templates.
 
-    Recent meetings sit at `<root>/<committee>/<year>/<number>`, so
-    `parts[-3]` of each saved path is the committee. Template entries also
-    carry a committee tag. Returned sorted with empties dropped.
+    Recent meetings sit at `<root>/<committee>/<year>/<number>/المحضر`, so
+    after dropping the wrapper segment `parts[-3]` is the committee.
+    Template entries also carry a committee tag. Returned sorted with
+    empties dropped.
     """
     names: set[str] = set()
     for p in load_recent_meetings():
-        parts = Path(p).parts
+        parts = list(Path(p).parts)
+        if parts and parts[-1] == _MEETING_SUBDIR:
+            parts.pop()
         if len(parts) >= 3:
             name = parts[-3].strip()
             if name:
