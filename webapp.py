@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import json
 import os
 import shutil
 import re
@@ -2040,6 +2041,102 @@ def _open_in_default_editor(path: Path) -> None:
         _notify(f"تعذّر الفتح: {exc}", type="negative")
 
 
+def _open_config_editor(info: dict) -> None:
+    """Generic JSON editor for the config file.
+
+    Schema-agnostic — operates on whatever keys/values currently live in
+    config.json and accepts any new ones the user adds, as long as the
+    file remains a valid JSON object at the top level.
+    """
+    # Imported here (rather than at the top of webapp.py) so the dialog
+    # always reflects the current on-disk config — not a snapshot from
+    # an earlier read.
+    from main import _load_config, _save_config
+
+    config_path = Path(info["config_path"])
+    initial_text = json.dumps(_load_config(), ensure_ascii=False, indent=2)
+
+    with ui.dialog() as dialog, ui.card().classes(
+        "min-w-[640px] w-[90vw] max-w-[1100px] h-[88vh] flex flex-col"
+    ):
+        ui.label("تحرير ملف الإعدادات").classes("text-lg font-semibold")
+        ui.label(
+            "صيغة JSON. يمكنك إضافة أو إزالة أو تعديل أي مفتاح. "
+            "سيُتحقق من صحة الصيغة قبل الحفظ."
+        ).classes("text-xs text-gray-500")
+
+        # Match the app's current theme so the editor doesn't glare in
+        # dark mode. Snapshot at open time — if the user toggles theme
+        # while the dialog is open, reopening picks up the new value.
+        cm_theme = "vscodeDark" if load_theme() == "dark" else "vscodeLight"
+        editor = (
+            ui.codemirror(
+                value=initial_text,
+                language="JSON",
+                line_wrapping=True,
+                theme=cm_theme,
+            )
+            .classes("w-full flex-1 min-h-0")
+            .style("direction: ltr; text-align: left;")
+        )
+
+        status_label = ui.label("").classes("text-xs")
+
+        def _validate() -> tuple[bool, str, dict | None]:
+            raw = editor.value or ""
+            if not raw.strip():
+                return False, "الملف فارغ.", None
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                return (
+                    False,
+                    f"خطأ في صياغة JSON (السطر {exc.lineno}): {exc.msg}",
+                    None,
+                )
+            if not isinstance(parsed, dict):
+                return (
+                    False,
+                    "يجب أن يكون كائن JSON (object) على المستوى الأعلى.",
+                    None,
+                )
+            return True, "صحيح", parsed
+
+        def _refresh_status() -> None:
+            ok, msg, _ = _validate()
+            status_label.text = msg
+            status_label.classes(
+                replace="text-xs " + ("text-positive" if ok else "text-negative")
+            )
+
+        editor.on_value_change(lambda _e: _refresh_status())
+        _refresh_status()
+
+        with ui.row().classes("w-full justify-end gap-2 mt-2"):
+            ui.button(
+                "فتح في المحرر الخارجي",
+                icon="open_in_new",
+                on_click=lambda: _open_in_default_editor(config_path),
+            ).props("flat")
+            ui.button("إلغاء", on_click=dialog.close).props("flat")
+
+            def _save() -> None:
+                ok, msg, parsed = _validate()
+                if not ok or parsed is None:
+                    _notify(msg, type="negative")
+                    return
+                try:
+                    _save_config(parsed)
+                except OSError as exc:
+                    _notify(f"تعذّر الحفظ: {exc}", type="negative")
+                    return
+                _notify("تم حفظ الإعدادات.", type="positive")
+                dialog.close()
+
+            ui.button("حفظ", on_click=_save).props("unelevated color=primary")
+    dialog.open()
+
+
 def _open_settings(info: dict) -> None:
     with ui.dialog() as dialog, ui.card().classes("min-w-[480px] max-w-[640px]"):
         ui.label("الإعدادات").classes("text-lg font-semibold")
@@ -2120,6 +2217,10 @@ def _open_settings(info: dict) -> None:
                 ui.label(info["config_path"]).classes(
                     "flex-1 text-xs font-mono break-all"
                 )
+                ui.button(
+                    icon="edit",
+                    on_click=lambda: _open_config_editor(info),
+                ).props("flat dense").tooltip("تحرير داخل التطبيق")
                 ui.button(
                     icon="open_in_new",
                     on_click=lambda: _open_in_default_editor(Path(info["config_path"])),
