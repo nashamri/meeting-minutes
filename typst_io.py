@@ -191,7 +191,15 @@ def write_meeting(meeting: Meeting, dest_dir: Path) -> Path:
 
 
 def _find_matching_bracket(source: str, start: int) -> int | None:
-    """Given index just after an opening [, return index of the matching ]."""
+    """Given index just after an opening [, return index of the matching ].
+
+    Counts only `[` / `]` (with `\\` honored as an escape so `\\[` / `\\]`
+    don't affect depth). Bare ASCII `"` is treated as a normal character
+    because inside Typst markup it IS one — string delimiters only matter
+    in code expressions, which are rare in user-typed field values.
+    Tracking them caused real-world parses to fail when content had a
+    lone `"` paired with a curly `”`.
+    """
     depth = 1
     i = start
     n = len(source)
@@ -199,17 +207,6 @@ def _find_matching_bracket(source: str, start: int) -> int | None:
         c = source[i]
         if c == "\\" and i + 1 < n:
             i += 2
-            continue
-        if c == '"':
-            i += 1
-            while i < n:
-                if source[i] == "\\":
-                    i += 2
-                    continue
-                if source[i] == '"':
-                    i += 1
-                    break
-                i += 1
             continue
         if c == "[":
             depth += 1

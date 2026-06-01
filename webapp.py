@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import os
+import shutil
 import re
 import subprocess
 import sys
@@ -797,6 +798,17 @@ def _sanitize_path_component(value: str) -> str:
     return "".join("_" if c in _INVALID_PATH_CHARS else c for c in value.strip())
 
 
+def _normalize_meeting_number(num: str) -> str:
+    """Zero-pad a numeric meeting number to at least 2 digits.
+
+    Leaves non-numeric values alone so user input mid-typing isn't mangled.
+    """
+    stripped = (num or "").strip()
+    if stripped.isdigit() and len(stripped) < 2:
+        return stripped.zfill(2)
+    return stripped
+
+
 def _apply_loaded_meeting(loaded: Meeting, src: Path) -> None:
     for attr in (
         "name",
@@ -813,6 +825,7 @@ def _apply_loaded_meeting(loaded: Meeting, src: Path) -> None:
         setattr(_meeting, attr, getattr(loaded, attr))
     _meeting.members = list(loaded.members)
     _meeting.articles = list(loaded.articles)
+    _meeting.number_num = _normalize_meeting_number(_meeting.number_num)
     _article_check_status.clear()
     _set_spellcheck_all_status(None)
     global _loaded_meeting_path
@@ -970,17 +983,39 @@ def _is_meeting_dir(src: Path) -> bool:
     return (src / "main.typ").is_file()
 
 
+# Legacy folder layout the user often picks at the top level:
+#   <academic-year>/<meeting-number>/المحضر/{main.typ,lib/,articles/}
+# Allow opening either the wrapper or the inner المحضر folder.
+_MEETING_SUBDIR = "المحضر"
+
+
+def _resolve_meeting_dir(src: Path) -> Path | None:
+    """Return the directory that holds main.typ, preferring a `المحضر/`
+    subfolder if present. Returns None if neither location has a main.typ.
+
+    Wrapper-first priority matters after a migration: the wrapper is the
+    source of truth even if stale top-level files were left behind.
+    """
+    nested = src / _MEETING_SUBDIR
+    if _is_meeting_dir(nested):
+        return nested
+    if _is_meeting_dir(src):
+        return src
+    return None
+
+
 def _open_meeting_at(src: Path) -> None:
-    if not _is_meeting_dir(src):
+    resolved = _resolve_meeting_dir(src)
+    if resolved is None:
         remove_recent_meeting(src)
         _notify(f"الاجتماع غير موجود: {src}", type="negative")
         return
     try:
-        loaded = read_meeting(src)
+        loaded = read_meeting(resolved)
     except OSError as exc:
         _notify(f"تعذّر فتح الاجتماع: {exc}", type="negative")
         return
-    _apply_loaded_meeting(loaded, src)
+    _apply_loaded_meeting(loaded, resolved)
 
 
 async def _open_meeting() -> None:
@@ -1003,48 +1038,62 @@ async def _open_meeting() -> None:
     if not paths:
         return
     src = Path(paths[0])
-    if not _is_meeting_dir(src):
+    resolved = _resolve_meeting_dir(src)
+    if resolved is None:
         _notify(f"المجلد المختار لا يحتوي على اجتماع: {src.name}", type="negative")
         return
     try:
-        loaded = read_meeting(src)
+        loaded = read_meeting(resolved)
     except OSError as exc:
         _notify(f"تعذّر فتح الاجتماع: {exc}", type="negative")
         return
-    _apply_loaded_meeting(loaded, src)
+    _apply_loaded_meeting(loaded, resolved)
 
 
 def _resolve_meeting_dest() -> Path | None:
+    # Coerce defensively: ui.select(with_input=True) can push None into
+    # bound string fields when cleared, and we don't want that to crash
+    # the save flow.
+    name_val = (_meeting.name or "").strip()
+    year_val = (_meeting.academic_year or "").strip()
+    num_val = (_meeting.number_num or "").strip()
     missing = []
-    if not _meeting.name.strip():
+    if not name_val:
         missing.append("اسم المجلس")
-    if not _meeting.academic_year.strip():
+    if not year_val:
         missing.append("السنة الأكاديمية")
-    if not _meeting.number_num.strip():
+    if not num_val:
         missing.append("رقم الجلسة")
     if missing:
         _notify("الرجاء تعبئة: " + "، ".join(missing), type="negative")
         return None
-    if not _meeting.number_num.strip().isdigit():
+    if not num_val.isdigit():
         _notify("رقم الجلسة يجب أن يكون عدداً صحيحاً.", type="negative")
         return None
     root = load_meetings_root()
+    # Canonical layout: <root>/<name>/<year>/<num>/المحضر/ — the wrapper
+    # subfolder is reserved for the meeting minutes so the user can keep
+    # other per-meeting files (photos, attachments, etc.) at the <num>/
+    # level alongside it.
     return (
         root
-        / _sanitize_path_component(_meeting.name)
-        / _sanitize_path_component(_meeting.academic_year)
-        / _sanitize_path_component(_meeting.number_num)
+        / _sanitize_path_component(name_val)
+        / _sanitize_path_component(year_val)
+        / _sanitize_path_component(num_val)
+        / _MEETING_SUBDIR
     )
 
 
 def _open_meeting_folder() -> None:
     """Reveal the meeting's folder in the OS file manager.
 
-    Reuses _open_in_default_editor since xdg-open / `open` / os.startfile
-    all open folders too. If the meeting isn't yet saved (fields missing
-    or the resolved path doesn't exist on disk), tell the user instead of
-    silently opening the parent root.
+    Prefer the path we actually loaded from (so users with meetings at
+    non-canonical locations get the right folder). Fall back to the
+    computed canonical dest for unsaved meetings.
     """
+    if _loaded_meeting_path is not None and _loaded_meeting_path.exists():
+        _open_in_default_editor(_loaded_meeting_path)
+        return
     dest = _resolve_meeting_dest()
     if dest is None:
         return  # _resolve_meeting_dest already surfaced what's missing
@@ -1076,15 +1125,45 @@ async def _confirm_overwrite(dest: Path) -> bool:
 
 
 async def _save_current_meeting() -> Path | None:
+    # Normalize to 2-digit padding before dest resolution so the folder
+    # name, constants.typ, and the input field all agree.
+    _meeting.number_num = _normalize_meeting_number(_meeting.number_num)
     dest = _resolve_meeting_dest()
     if dest is None:
         return None
+    # If this meeting was opened from a wrapper at a non-canonical path
+    # (e.g. somewhere outside meetings_root), save in place rather than
+    # forcing a move to canonical.
+    global _loaded_meeting_path
+    if (
+        _loaded_meeting_path is not None
+        and _loaded_meeting_path.name == _MEETING_SUBDIR
+    ):
+        dest = _loaded_meeting_path
+    # Detect a pre-wrapper meeting we need to migrate: the loaded path
+    # itself holds main.typ/lib/articles directly, and the new dest is a
+    # المحضر child of it. After the new wrapper is written we'll delete
+    # the now-stale top-level files (leaving any sibling user content
+    # alone).
+    legacy_root: Path | None = None
+    if (
+        _loaded_meeting_path is not None
+        and _loaded_meeting_path.name != _MEETING_SUBDIR
+        and _is_meeting_dir(_loaded_meeting_path)
+        and dest.parent == _loaded_meeting_path
+    ):
+        legacy_root = _loaded_meeting_path
     # Collision check: only warn if the dest is a different folder than
     # the one we're tracking AND it already looks like a meeting on disk.
     # When _loaded_meeting_path matches dest, the user is just re-saving
-    # the same meeting — no warning needed.
-    global _loaded_meeting_path
-    if _loaded_meeting_path != dest and _is_meeting_dir(dest):
+    # the same meeting — no warning needed. Migrations (legacy_root set)
+    # also skip the warning because the dest is a fresh wrapper carved
+    # out of the same folder we already had open.
+    if (
+        _loaded_meeting_path != dest
+        and legacy_root is None
+        and _is_meeting_dir(dest)
+    ):
         if not await _confirm_overwrite(dest):
             return None
     try:
@@ -1092,6 +1171,18 @@ async def _save_current_meeting() -> Path | None:
     except OSError as exc:
         _notify(f"تعذّر الحفظ: {exc}", type="negative")
         return None
+    if legacy_root is not None:
+        # Remove only the well-known meeting artifacts; preserve anything
+        # else the user has at this level (photos, attachments, notes…).
+        try:
+            (legacy_root / "main.typ").unlink(missing_ok=True)
+        except OSError:
+            pass
+        for sub in ("lib", "articles"):
+            try:
+                shutil.rmtree(legacy_root / sub, ignore_errors=True)
+            except OSError:
+                pass
     _loaded_meeting_path = dest
     add_recent_meeting(dest)
     # Harvest every non-empty article target into the config-persisted
