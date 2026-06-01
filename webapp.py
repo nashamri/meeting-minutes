@@ -97,6 +97,8 @@ def _set_spellcheck_all_status(status: str | None) -> None:
     else:
         _spellcheck_all_btn._props["color"] = "primary"
     _spellcheck_all_btn.update()
+
+
 _front_tab = None
 _articles_tab = None
 _end_tab = None
@@ -152,9 +154,9 @@ def _body_to_display(body: str) -> tuple[str, dict[int, str]]:
     sources: dict[int, str] = {}
     pos = 0
     for i, t in enumerate(sorted_tables, start=1):
-        parts.append(body[pos:t.raw_start])
+        parts.append(body[pos : t.raw_start])
         parts.append(f"⟦جدول {i}⟧")
-        sources[i] = body[t.raw_start:t.raw_end]
+        sources[i] = body[t.raw_start : t.raw_end]
         pos = t.raw_end
     parts.append(body[pos:])
     return "".join(parts), sources
@@ -169,8 +171,10 @@ def _display_to_body(display: str, sources: dict[int, str]) -> str:
     Deleting a marker is the documented way to delete the underlying
     table from the body.
     """
+
     def _sub(m: re.Match) -> str:
         return sources.get(int(m.group(1)), "")
+
     return _TABLE_PLACEHOLDER_RE.sub(_sub, display)
 
 
@@ -1166,11 +1170,7 @@ async def _save_current_meeting() -> Path | None:
     # the same meeting — no warning needed. Migrations (legacy_root set)
     # also skip the warning because the dest is a fresh wrapper carved
     # out of the same folder we already had open.
-    if (
-        _loaded_meeting_path != dest
-        and legacy_root is None
-        and _is_meeting_dir(dest)
-    ):
+    if _loaded_meeting_path != dest and legacy_root is None and _is_meeting_dir(dest):
         if not await _confirm_overwrite(dest):
             return None
     try:
@@ -1328,6 +1328,7 @@ class _Command:
                hidden from the palette and refuse to fire from a shortcut.
     icon     — Material Symbols icon shown next to the label in the palette.
     """
+
     label: str
     action: Callable
     shortcut: tuple[str, ...] | None = None
@@ -1401,8 +1402,9 @@ def _open_command_palette() -> None:
     active = [c for c in _commands if c.is_active()]
     state = {"selected": 0, "filtered": list(active)}
 
-    with ui.dialog() as dialog, ui.card().classes(
-        "w-[480px] max-w-[90vw] p-2 gap-2 overflow-hidden"
+    with (
+        ui.dialog() as dialog,
+        ui.card().classes("w-[480px] max-w-[90vw] p-2 gap-2 overflow-hidden"),
     ):
         # dir=rtl (not auto) so the placeholder right-aligns immediately
         # even while the field is empty — auto only flips once the user
@@ -1420,9 +1422,7 @@ def _open_command_palette() -> None:
 
         def _refilter() -> None:
             q = (search.value or "").strip().lower()
-            state["filtered"] = [
-                c for c in active if not q or q in c.label.lower()
-            ]
+            state["filtered"] = [c for c in active if not q or q in c.label.lower()]
             if state["selected"] >= len(state["filtered"]):
                 state["selected"] = 0
             _render()
@@ -1453,9 +1453,7 @@ def _open_command_palette() -> None:
                             ui.icon(cmd.icon).classes("text-base")
                         ui.label(cmd.label).classes("flex-1 text-sm")
                         if cmd.shortcut:
-                            ui.html(_kbd_html(list(cmd.shortcut))).classes(
-                                "text-xs"
-                            )
+                            ui.html(_kbd_html(list(cmd.shortcut))).classes("text-xs")
 
         def _move(delta: int) -> None:
             if not state["filtered"]:
@@ -1499,15 +1497,14 @@ def _open_recent_dialog() -> None:
     entries = [(p, _meeting_label_for_path(p)) for p in recents]
     state = {"selected": 0, "filtered": list(entries)}
 
-    with ui.dialog() as dialog, ui.card().classes(
-        "w-[480px] max-w-[90vw] p-2 gap-2 overflow-hidden"
+    with (
+        ui.dialog() as dialog,
+        ui.card().classes("w-[480px] max-w-[90vw] p-2 gap-2 overflow-hidden"),
     ):
         ui.label("الاجتماعات الأخيرة").classes("text-base font-semibold px-1")
 
         if not entries:
-            ui.label("لا توجد اجتماعات سابقة").classes(
-                "p-3 text-sm text-gray-500"
-            )
+            ui.label("لا توجد اجتماعات سابقة").classes("p-3 text-sm text-gray-500")
             with ui.row().classes("w-full justify-end mt-1"):
                 ui.button("إغلاق", on_click=dialog.close).props("unelevated")
             dialog.open()
@@ -1551,9 +1548,7 @@ def _open_recent_dialog() -> None:
             list_container.clear()
             with list_container:
                 if not state["filtered"]:
-                    ui.label("لا توجد نتائج").classes(
-                        "p-3 text-sm text-gray-500"
-                    )
+                    ui.label("لا توجد نتائج").classes("p-3 text-sm text-gray-500")
                     return
                 for i, (p, lbl) in enumerate(state["filtered"]):
                     classes = (
@@ -1606,11 +1601,12 @@ def _open_recent_dialog() -> None:
 @dataclass
 class _SearchHit:
     """One match from the cross-meeting article search."""
+
     meeting_path: Path
     meeting_label: str
     article_index: int  # 0-based, matches the article-row-N class on disk
     article_title: str
-    field_label: str   # which field matched, for the snippet caption
+    field_label: str  # which field matched, for the snippet caption
     snippet: str
 
 
@@ -1664,14 +1660,16 @@ def _search_current_meeting(query: str) -> list[_SearchHit]:
         for field_attr, field_label in _SEARCH_FIELDS:
             text = getattr(article, field_attr, "") or ""
             if q_lower in text.lower():
-                hits.append(_SearchHit(
-                    meeting_path=_loaded_meeting_path or Path(),
-                    meeting_label=label,
-                    article_index=i,
-                    article_title=(article.title or f"موضوع {i + 1}").strip(),
-                    field_label=field_label,
-                    snippet=_make_snippet(text, q),
-                ))
+                hits.append(
+                    _SearchHit(
+                        meeting_path=_loaded_meeting_path or Path(),
+                        meeting_label=label,
+                        article_index=i,
+                        article_title=(article.title or f"موضوع {i + 1}").strip(),
+                        field_label=field_label,
+                        snippet=_make_snippet(text, q),
+                    )
+                )
                 break
     return hits
 
@@ -1705,14 +1703,16 @@ def _search_articles(root: Path, query: str) -> list[_SearchHit]:
             for field_attr, field_label in _SEARCH_FIELDS:
                 text = getattr(article, field_attr, "") or ""
                 if q_lower in text.lower():
-                    hits.append(_SearchHit(
-                        meeting_path=meeting_dir,
-                        meeting_label=label,
-                        article_index=i,
-                        article_title=(article.title or f"موضوع {i + 1}").strip(),
-                        field_label=field_label,
-                        snippet=_make_snippet(text, q),
-                    ))
+                    hits.append(
+                        _SearchHit(
+                            meeting_path=meeting_dir,
+                            meeting_label=label,
+                            article_index=i,
+                            article_title=(article.title or f"موضوع {i + 1}").strip(),
+                            field_label=field_label,
+                            snippet=_make_snippet(text, q),
+                        )
+                    )
                     break
     return hits
 
@@ -1730,12 +1730,11 @@ def _open_search_dialog() -> None:
     root = load_meetings_root()
     state: dict = {"hits": [], "ran": False}
 
-    with ui.dialog() as dialog, ui.card().classes(
-        "w-[640px] max-w-[90vw] h-[70vh] p-2 gap-2 overflow-hidden"
+    with (
+        ui.dialog() as dialog,
+        ui.card().classes("w-[640px] max-w-[90vw] h-[70vh] p-2 gap-2 overflow-hidden"),
     ):
-        ui.label("بحث في الاجتماعات").classes(
-            "text-base font-semibold px-1"
-        )
+        ui.label("بحث في الاجتماعات").classes("text-base font-semibold px-1")
         with ui.row().classes("w-full items-center gap-2"):
             search_input = (
                 ui.input(placeholder="ابحث في عناوين ومحتوى المواضيع...")
@@ -1753,17 +1752,12 @@ def _open_search_dialog() -> None:
             # toggle-color=primary paints the selected button with the
             # brand purple; the unselected one stays default-styled so the
             # contrast makes the active choice obvious.
-            scope_toggle = (
-                ui.toggle(
-                    {"current": "هذا الاجتماع", "all": "كل الاجتماعات"},
-                    value="current",
-                )
-                .props("dense unelevated toggle-color=primary")
-            )
+            scope_toggle = ui.toggle(
+                {"current": "هذا الاجتماع", "all": "كل الاجتماعات"},
+                value="current",
+            ).props("dense unelevated toggle-color=primary")
 
-        results = ui.column().classes(
-            "w-full gap-0 flex-1 overflow-y-auto"
-        )
+        results = ui.column().classes("w-full gap-0 flex-1 overflow-y-auto")
 
         def _open_hit(hit: _SearchHit) -> None:
             dialog.close()
@@ -1773,8 +1767,7 @@ def _open_search_dialog() -> None:
             # in the loaded meeting) just scroll — preserving any unsaved
             # edits the user has in memory.
             needs_open = (
-                hit.meeting_path != _loaded_meeting_path
-                and str(hit.meeting_path) != ""
+                hit.meeting_path != _loaded_meeting_path and str(hit.meeting_path) != ""
             )
             if needs_open:
                 _open_meeting_at(hit.meeting_path)
@@ -1800,14 +1793,10 @@ def _open_search_dialog() -> None:
             results.clear()
             with results:
                 if not state["ran"]:
-                    ui.label(
-                        "اضغط Enter للبحث."
-                    ).classes("p-3 text-sm text-gray-500")
+                    ui.label("اضغط Enter للبحث.").classes("p-3 text-sm text-gray-500")
                     return
                 if not state["hits"]:
-                    ui.label(
-                        "لا توجد نتائج."
-                    ).classes("p-3 text-sm text-gray-500")
+                    ui.label("لا توجد نتائج.").classes("p-3 text-sm text-gray-500")
                     return
                 for hit in state["hits"]:
                     row = ui.row().classes(
@@ -1817,18 +1806,12 @@ def _open_search_dialog() -> None:
                     row.on("click", lambda h=hit: _open_hit(h))
                     with row:
                         ui.icon("description").classes("text-base mt-1")
-                        with ui.column().classes(
-                            "flex-1 min-w-0 gap-0"
-                        ):
+                        with ui.column().classes("flex-1 min-w-0 gap-0"):
                             ui.label(
                                 f"{hit.meeting_label}  ·  "
                                 f"{hit.article_index + 1}. {hit.article_title}"
-                            ).classes(
-                                "text-sm font-medium ellipsis min-w-0"
-                            )
-                            ui.label(
-                                f"{hit.field_label}: {hit.snippet}"
-                            ).classes(
+                            ).classes("text-sm font-medium ellipsis min-w-0")
+                            ui.label(f"{hit.field_label}: {hit.snippet}").classes(
                                 "text-xs text-gray-500 ellipsis min-w-0"
                             )
 
@@ -1847,9 +1830,7 @@ def _open_search_dialog() -> None:
         # Re-run automatically when the user flips scope, but only after
         # they've actually run a search at least once — otherwise the empty
         # "اضغط Enter للبحث" state stays put.
-        scope_toggle.on_value_change(
-            lambda _: _run_search() if state["ran"] else None
-        )
+        scope_toggle.on_value_change(lambda _: _run_search() if state["ran"] else None)
 
         _render()
 
@@ -1914,6 +1895,7 @@ def _fetch_latest_release_blocking() -> dict | None:
     api = f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}/releases/latest"
     try:
         import certifi
+
         ctx = ssl.create_default_context(cafile=certifi.where())
     except Exception:
         ctx = ssl.create_default_context()
@@ -2131,8 +2113,11 @@ def _open_config_editor(info: dict) -> None:
     config_path = Path(info["config_path"])
     initial_text = json.dumps(_load_config(), ensure_ascii=False, indent=2)
 
-    with ui.dialog() as dialog, ui.card().classes(
-        "min-w-[640px] w-[90vw] max-w-[1100px] h-[88vh] flex flex-col"
+    with (
+        ui.dialog() as dialog,
+        ui.card().classes(
+            "min-w-[640px] w-[90vw] max-w-[1100px] h-[88vh] flex flex-col"
+        ),
     ):
         ui.label("تحرير ملف الإعدادات").classes("text-lg font-semibold")
         ui.label(
@@ -2281,9 +2266,9 @@ def _open_settings(info: dict) -> None:
                     step=1,
                     format="%d",
                 ).classes("w-24")
-            ui.label(
-                "تُطبَّق الخطوط والأحجام عند حفظ المحضر التالي."
-            ).classes("text-xs text-gray-400")
+            ui.label("تُطبَّق الخطوط والأحجام عند حفظ المحضر التالي.").classes(
+                "text-xs text-gray-400"
+            )
 
         # Escape hatch for anything not exposed in the form.
         with ui.column().classes("w-full gap-1 mt-3"):
@@ -2394,37 +2379,51 @@ def _index() -> None:
     global _commands
     _commands = [
         _Command(
-            "موضوع جديد", lambda: _add_article(_meeting),
-            ("Ctrl", "N"), icon="add",
+            "موضوع جديد",
+            lambda: _add_article(_meeting),
+            ("Ctrl", "N"),
+            icon="add",
         ),
         _Command(
-            "اجتماع جديد", _new_meeting,
-            ("Ctrl", "Shift", "N"), icon="note_add",
+            "اجتماع جديد",
+            _new_meeting,
+            ("Ctrl", "Shift", "N"),
+            icon="note_add",
         ),
         _Command(
-            "حفظ", _save_current_meeting,
-            ("Ctrl", "S"), icon="save",
+            "حفظ",
+            _save_current_meeting,
+            ("Ctrl", "S"),
+            icon="save",
         ),
         _Command(
-            "فتح", _open_meeting,
-            ("Ctrl", "O"), icon="folder_open",
+            "فتح",
+            _open_meeting,
+            ("Ctrl", "O"),
+            icon="folder_open",
         ),
         _Command(
-            "الاجتماعات الأخيرة", _open_recent_dialog,
+            "الاجتماعات الأخيرة",
+            _open_recent_dialog,
             ("Ctrl", "R"),
             when=lambda: bool(load_recent_meetings()),
             icon="history",
         ),
         _Command(
-            "نسخ كقالب", _duplicate_as_template,
-            ("Ctrl", "D"), icon="content_copy",
+            "نسخ كقالب",
+            _duplicate_as_template,
+            ("Ctrl", "D"),
+            icon="content_copy",
         ),
         _Command(
-            "فتح مجلد الاجتماع", _open_meeting_folder,
-            ("Ctrl", "Shift", "F"), icon="folder",
+            "فتح مجلد الاجتماع",
+            _open_meeting_folder,
+            ("Ctrl", "Shift", "F"),
+            icon="folder",
         ),
         _Command(
-            "بحث في الاجتماعات", _open_search_dialog,
+            "بحث في الاجتماعات",
+            _open_search_dialog,
             ("Ctrl", "F"),
             when=lambda: load_meetings_root().is_dir(),
             icon="search",
@@ -2437,50 +2436,73 @@ def _index() -> None:
             icon="spellcheck",
         ),
         _Command(
-            "تصدير PDF", _compile_meeting,
-            ("Ctrl", "E"), icon="picture_as_pdf",
+            "تصدير PDF",
+            _compile_meeting,
+            ("Ctrl", "E"),
+            icon="picture_as_pdf",
         ),
         _Command(
-            "بيانات الاجتماع", lambda: _switch_tab("front"),
-            ("Ctrl", "1"), icon="event",
+            "بيانات الاجتماع",
+            lambda: _switch_tab("front"),
+            ("Ctrl", "1"),
+            icon="event",
         ),
         _Command(
-            "المواضيع", lambda: _switch_tab("articles"),
-            ("Ctrl", "2"), icon="article",
+            "المواضيع",
+            lambda: _switch_tab("articles"),
+            ("Ctrl", "2"),
+            icon="article",
         ),
         _Command(
-            "الاعتماد", lambda: _switch_tab("end"),
-            ("Ctrl", "3"), icon="verified",
+            "الاعتماد",
+            lambda: _switch_tab("end"),
+            ("Ctrl", "3"),
+            icon="verified",
         ),
         _Command(
-            "معاينة PDF", lambda: _switch_tab("pdf"),
-            ("Ctrl", "4"), icon="picture_as_pdf",
+            "معاينة PDF",
+            lambda: _switch_tab("pdf"),
+            ("Ctrl", "4"),
+            icon="picture_as_pdf",
         ),
         # Commands without a default shortcut — palette-only:
         _Command(
-            "تبديل المظهر", toggle_theme, icon="dark_mode",
+            "تبديل المظهر",
+            toggle_theme,
+            icon="dark_mode",
         ),
         _Command(
-            "الإعدادات", lambda: _open_settings(info), icon="settings",
+            "الإعدادات",
+            lambda: _open_settings(info),
+            icon="settings",
         ),
         _Command(
-            "حول التطبيق", lambda: _open_about(info), icon="info",
+            "حول التطبيق",
+            lambda: _open_about(info),
+            icon="info",
         ),
         _Command(
-            "اختصارات لوحة المفاتيح", _show_shortcuts, icon="keyboard",
+            "اختصارات لوحة المفاتيح",
+            _show_shortcuts,
+            icon="keyboard",
         ),
         _Command(
             "فتح PDF في القارئ الافتراضي",
             lambda: _open_in_default_editor(_pdf_path),
-            when=_has_pdf, icon="open_in_new",
+            when=_has_pdf,
+            icon="open_in_new",
         ),
         _Command(
-            "طباعة الكل", lambda: _print_pdf(_pdf_path),
-            when=_has_pdf, icon="print",
+            "طباعة الكل",
+            lambda: _print_pdf(_pdf_path),
+            when=_has_pdf,
+            icon="print",
         ),
         _Command(
-            "طباعة آخر صفحة", _print_last_page,
-            when=_has_pdf, icon="draw",
+            "طباعة آخر صفحة",
+            _print_last_page,
+            when=_has_pdf,
+            icon="draw",
         ),
     ]
 
@@ -2528,39 +2550,23 @@ def _index() -> None:
                 # rendered at (0,0) before Quasar measures and snaps it
                 # into place. Same trick applied to the templates and
                 # article-kebab menus below.
-                with ui.menu().props(
-                    "transition-show=scale transition-duration=150"
-                ):
+                with ui.menu().props("transition-show=scale transition-duration=150"):
 
                     @ui.refreshable
                     def _more_menu_items() -> None:
                         is_dark_now = dark.value
                         with ui.menu_item(on_click=toggle_theme):
-                            with ui.row().classes(
-                                "items-center gap-3 min-w-[200px]"
-                            ):
-                                ui.icon(
-                                    "light_mode" if is_dark_now else "dark_mode"
-                                )
+                            with ui.row().classes("items-center gap-3 min-w-[200px]"):
+                                ui.icon("light_mode" if is_dark_now else "dark_mode")
                                 ui.label(
-                                    "الوضع الفاتح"
-                                    if is_dark_now
-                                    else "الوضع الداكن"
+                                    "الوضع الفاتح" if is_dark_now else "الوضع الداكن"
                                 )
-                        with ui.menu_item(
-                            on_click=lambda: _open_settings(info)
-                        ):
-                            with ui.row().classes(
-                                "items-center gap-3 min-w-[200px]"
-                            ):
+                        with ui.menu_item(on_click=lambda: _open_settings(info)):
+                            with ui.row().classes("items-center gap-3 min-w-[200px]"):
                                 ui.icon("settings")
                                 ui.label("الإعدادات")
-                        with ui.menu_item(
-                            on_click=lambda: _open_about(info)
-                        ):
-                            with ui.row().classes(
-                                "items-center gap-3 min-w-[200px]"
-                            ):
+                        with ui.menu_item(on_click=lambda: _open_about(info)):
+                            with ui.row().classes("items-center gap-3 min-w-[200px]"):
                                 ui.icon("info")
                                 ui.label("حول التطبيق")
 
@@ -3127,11 +3133,7 @@ def _articles_list(meeting: Meeting) -> None:
                 # to the custom header row below so the title + status icon
                 # share one accent.
                 status_class = _article_status_class(article)
-                exp = (
-                    ui.expansion()
-                    .props("expand-separator")
-                    .classes("w-full")
-                )
+                exp = ui.expansion().props("expand-separator").classes("w-full")
                 # --- Custom header: title + overflow menu (kebab) ---------
                 # Replaces the default q-expansion-item header so we can
                 # tuck the destructive + template-save actions behind a
@@ -3151,13 +3153,12 @@ def _articles_list(meeting: Meeting) -> None:
                         f"flex-1 items-center no-wrap gap-2 min-w-0 {status_class}"
                     ):
                         ui.icon("description")
-                        ui.label(
-                            f"{index + 1}. {title_preview}"
-                        ).classes("flex-1 min-w-0 ellipsis text-weight-bold")
+                        ui.label(f"{index + 1}. {title_preview}").classes(
+                            "flex-1 min-w-0 ellipsis text-weight-bold"
+                        )
 
-                        kebab = (
-                            ui.button(icon="more_vert")
-                            .props("flat dense round size=sm")
+                        kebab = ui.button(icon="more_vert").props(
+                            "flat dense round size=sm"
                         )
                         kebab.on("click.stop", lambda: None)
                         with kebab:
@@ -3204,9 +3205,7 @@ def _articles_list(meeting: Meeting) -> None:
                         # bold/italic/lists/link operate on this textarea
                         # only, not on the decision / legal-refs / target
                         # fields below.
-                        with ui.row().classes(
-                            "w-full items-center no-wrap gap-2 mt-1"
-                        ):
+                        with ui.row().classes("w-full items-center no-wrap gap-2 mt-1"):
                             ui.icon("description").classes("text-primary")
                             ui.label("الوصف والمناقشة").classes(
                                 "text-sm font-medium flex-1"
@@ -3257,45 +3256,36 @@ def _articles_list(meeting: Meeting) -> None:
                             article.body or ""
                         )
                         body_state = {"sources": table_sources}
-                        body_input = ui.textarea(value=display_body).props(
-                            f'rows=4 autogrow input-class="{art_class}"'
-                        ).classes("w-full")
+                        body_input = (
+                            ui.textarea(value=display_body)
+                            .props(f'rows=4 autogrow input-class="{art_class}"')
+                            .classes("w-full")
+                        )
                         body_input.on_value_change(
                             lambda e, a=article, st=body_state: setattr(
-                                a, "body",
+                                a,
+                                "body",
                                 _display_to_body(e.value or "", st["sources"]),
                             )
                         )
 
-                        with ui.row().classes(
-                            "w-full items-center gap-2 mt-1"
-                        ):
+                        with ui.row().classes("w-full items-center gap-2 mt-1"):
                             ui.icon("gavel").classes("text-primary")
-                            ui.label("القرار / التوصية").classes(
-                                "text-sm font-medium"
-                            )
+                            ui.label("القرار / التوصية").classes("text-sm font-medium")
                         ui.textarea().bind_value(article, "decision").props(
                             "rows=2 autogrow"
                         ).classes("w-full")
 
-                        with ui.row().classes(
-                            "w-full items-center gap-2 mt-1"
-                        ):
+                        with ui.row().classes("w-full items-center gap-2 mt-1"):
                             ui.icon("policy").classes("text-primary")
-                            ui.label("مستند القرار").classes(
-                                "text-sm font-medium"
-                            )
+                            ui.label("مستند القرار").classes("text-sm font-medium")
                         ui.textarea().bind_value(article, "legal_refs").props(
                             "rows=2 autogrow"
                         ).classes("w-full")
 
-                        with ui.row().classes(
-                            "w-full items-center gap-2 mt-1"
-                        ):
+                        with ui.row().classes("w-full items-center gap-2 mt-1"):
                             ui.icon("groups").classes("text-primary")
-                            ui.label("الجهة ذات العلاقة").classes(
-                                "text-sm font-medium"
-                            )
+                            ui.label("الجهة ذات العلاقة").classes("text-sm font-medium")
                         # Combobox over previously-used targets (config-
                         # persisted, harvested at save time) plus template
                         # targets and any target typed elsewhere in this
@@ -3358,9 +3348,6 @@ def _open_table_editor(article: Article, table_index: int | None, on_save) -> No
                 if table_index is None
                 else f"تعديل الجدول {table_index + 1}"
             ).classes("text-lg font-semibold")
-            ui.label(
-                'تلميح: المحتوى داخل الخلية يُلفّ بـ [ ] تلقائياً. التعابير الخام (مثل strong("..")) تبقى كما هي.'
-            ).classes("text-xs text-gray-500")
 
         @ui.refreshable
         def grid_view() -> None:
@@ -3448,28 +3435,28 @@ def _open_table_editor(article: Article, table_index: int | None, on_save) -> No
 
         @ui.refreshable
         def code_view() -> None:
-            # Re-sync the textarea + state from the current spec on every
+            # Re-sync the editor + state from the current spec on every
             # refresh (tab-switch into code, after a successful apply,
             # after grid-side row/col edits).
             code_state["text"] = serialize_table(spec)
-            with ui.column().classes("w-full gap-2"):
-                # Direction-forced LTR and a monospace font on the inner
-                # textarea, because Typst source with Arabic cell content
-                # would otherwise be flipped to RTL by dir="auto".
+            with ui.column().classes("w-full h-full gap-2"):
+                # No language preset — CodeMirror doesn't ship a Typst
+                # grammar; the line numbers + theme + monospace gutter
+                # are still a clear win over plain textarea. LTR forced
+                # because the dialog page is RTL.
+                cm_theme = "vscodeDark" if load_theme() == "dark" else "vscodeLight"
                 src_input = (
-                    ui.textarea(value=code_state["text"])
-                    .props(
-                        'autogrow dense outlined dir="ltr" '
-                        'input-style="font-family: monospace;"'
+                    ui.codemirror(
+                        value=code_state["text"],
+                        line_wrapping=True,
+                        theme=cm_theme,
                     )
-                    .classes("w-full")
+                    .classes("w-full flex-1 min-h-0")
+                    .style("direction: ltr; text-align: left; min-height: 320px;")
                 )
                 src_input.on_value_change(
                     lambda e: code_state.update(text=e.value or "")
                 )
-                ui.label(
-                    "تُطبَّق التعديلات تلقائياً عند الحفظ أو التبديل لتبويب الجدول."
-                ).classes("text-xs text-gray-500")
 
         with ui.tabs().classes("w-full") as editor_tabs:
             grid_tab = ui.tab("grid", label="جدول", icon="grid_on")
