@@ -19,11 +19,13 @@ from main import (
     APP_DISPLAY_NAME,
     add_article_template,
     add_known_targets,
+    add_meeting_template,
     add_recent_meeting,
     add_to_personal_dict,
     clear_recent_meetings,
     get_app_info,
     load_article_templates,
+    load_meeting_templates,
     DEFAULT_FONT_SIZE,
     DEFAULT_TITLE_SIZE,
     FONT_LABELS,
@@ -40,6 +42,7 @@ from main import (
     load_title_size,
     load_update_last_seen,
     remove_article_template,
+    remove_meeting_template,
     remove_recent_meeting,
     save_font,
     save_font_size,
@@ -896,94 +899,164 @@ def _reset_to_blank_meeting() -> None:
 
 
 def _new_meeting() -> None:
-    """Entry point for the New-Meeting button. Confirms only if the user
-    has unsaved edits — clean state means no point asking."""
-    if not _is_dirty():
+    """Entry point for the New-Meeting button.
+
+    Fast path (no stored templates, no unsaved edits): straight to blank.
+    Otherwise show a picker offering a blank meeting or any saved meeting
+    template, with a discard-warning banner if there are unsaved changes.
+    """
+    templates = load_meeting_templates()
+    if not templates and not _is_dirty():
         _reset_to_blank_meeting()
         return
-    with ui.dialog() as dialog, ui.card().classes("min-w-[320px] max-w-[480px]"):
+    _open_new_meeting_dialog()
+
+
+def _open_new_meeting_dialog() -> None:
+    templates = load_meeting_templates()
+    dirty = _is_dirty()
+    with ui.dialog() as dialog, ui.card().classes("min-w-[420px] max-w-[640px]"):
         ui.label("إنشاء اجتماع جديد").classes("text-lg font-semibold")
-        ui.label(
-            "يوجد اجتماع مفتوح بتغييرات غير محفوظة. هل تريد تجاهل التغييرات وبدء اجتماع جديد؟"
-        ).classes("text-sm")
+        if dirty:
+            ui.label(
+                "يوجد اجتماع مفتوح بتغييرات غير محفوظة. "
+                "سيُستبدل بالاجتماع الجديد."
+            ).classes("text-sm text-warning")
+
+        def _start_blank() -> None:
+            dialog.close()
+            _reset_to_blank_meeting()
+
+        def _start_from(template: dict) -> None:
+            dialog.close()
+            _apply_meeting_template(template)
+
+        def _forget(template: dict) -> None:
+            remove_meeting_template(template.get("name", ""))
+            dialog.close()
+            _open_new_meeting_dialog()
+
+        ui.button(
+            "اجتماع فارغ", icon="note_add", on_click=_start_blank,
+        ).props("unelevated color=primary").classes("w-full justify-start")
+
+        if templates:
+            ui.label("ابدأ من قالب").classes("text-sm text-gray-500 mt-2")
+            with ui.column().classes("w-full gap-1"):
+                for t in templates:
+                    with ui.row().classes("w-full items-center gap-2"):
+                        ui.button(
+                            t.get("name") or "(بدون اسم)",
+                            icon="content_paste",
+                            on_click=lambda x=t: _start_from(x),
+                        ).props("flat color=primary").classes("flex-1 justify-start")
+                        ui.button(
+                            icon="delete", on_click=lambda x=t: _forget(x),
+                        ).props(
+                            "flat dense round size=sm color=negative"
+                        ).tooltip("حذف القالب")
+
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
             ui.button("إلغاء", on_click=dialog.close).props("flat")
-
-            def _ok() -> None:
-                dialog.close()
-                _reset_to_blank_meeting()
-
-            ui.button("تجاهل وابدأ", on_click=_ok).props("unelevated color=warning")
     dialog.open()
 
 
-def _apply_duplicate_template() -> None:
-    """Clear per-meeting fields, keep council/template fields.
+def _apply_meeting_template(template: dict) -> None:
+    """Replace the in-memory meeting with the template's defaults.
 
-    Kept: name (committee), academic_year, members, approval_text — these
-    stay constant across meetings of the same body. Cleared: number/date/
-    time/articles/invitees/closing_notes — these are filled in fresh.
+    Kept from the template: committee name, academic year, members,
+    approval text, meeting time. Per-session fields (number/date/articles/
+    invitees/closing_notes) start blank so the new meeting is a fresh one,
+    not a copy that lives at the original's path.
     """
-    global _preview_urls, _loaded_meeting_path
-    _meeting.number = ""
-    _meeting.number_num = ""
-    _meeting.date = ""
-    _meeting.time = ""
-    _meeting.time_digital = ""
-    _meeting.articles = []
-    _meeting.invitees = ""
-    _meeting.closing_notes = ""
-    # The duplicate is a NEW meeting, not a copy that lives at the
-    # original's path — clearing this lets the collision check warn if
-    # the user picks a number that already exists.
-    _loaded_meeting_path = None
+    _reset_to_blank_meeting()
+    _meeting.name = (template.get("committee") or "").strip()
+    _meeting.academic_year = (template.get("academic_year") or "").strip()
+    approval = (template.get("approval_text") or "").strip()
+    if approval:
+        _meeting.approval_text = approval
+    time_digital = (template.get("time_digital") or "").strip()
+    if time_digital:
+        _meeting.time_digital = time_digital
+        _sync_time_phrase(_meeting)
+    raw_members = template.get("members")
+    if isinstance(raw_members, list):
+        _meeting.members = [
+            Member(
+                name=(m.get("name") or "").strip(),
+                role=(m.get("role") or "").strip() or "عضواً",
+                attendance=(m.get("attendance") or "").strip() or "حاضر",
+                excuse=(m.get("excuse") or "").strip() or "-",
+            )
+            for m in raw_members
+            if isinstance(m, dict)
+        ]
     _members_list.refresh()
-    _articles_list.refresh()
     _signatures_preview.refresh()
-    _preview_urls = []
-    _pdf_view.refresh()
-    if _tabs_ref is not None:
-        _tabs_ref.set_value("front")
     _mark_clean()
     _notify(
-        "تم نسخ الاجتماع كقالب. أدخل البيانات الجديدة ثم احفظ.",
+        f"اجتماع جديد من القالب: {template.get('name', '')}",
         type="positive",
-        timeout=5000,
+        timeout=4000,
     )
 
 
-def _duplicate_as_template() -> None:
-    """Use the currently open meeting as a starting point for a new one.
+def _save_current_as_meeting_template() -> None:
+    """Persist the council/year/members/approval/time of the current meeting
+    as a reusable template under a user-provided name."""
+    default_name = " ".join(
+        s for s in (
+            (_meeting.name or "").strip(),
+            (_meeting.academic_year or "").strip(),
+        ) if s
+    ) or "قالب جديد"
+    existing_names = {t.get("name") for t in load_meeting_templates()}
+    with ui.dialog() as dialog, ui.card().classes("min-w-[360px] max-w-[520px]"):
+        ui.label("حفظ كقالب اجتماع").classes("text-lg font-semibold")
+        ui.label(
+            "يُحفظ اسم المجلس، السنة، الأعضاء، صيغة الاعتماد، والوقت. "
+            "لا يُحفظ رقم الجلسة، التاريخ، أو المواضيع."
+        ).classes("text-xs text-gray-500")
+        name_input = ui.input("اسم القالب", value=default_name).classes("w-full")
+        overwrite_label = ui.label("").classes("text-xs text-warning")
 
-    Always confirms before discarding the current view: the duplicate clears
-    the article list and date/number, so it's worth a deliberate click even
-    when the meeting is already saved.
-    """
-    dirty = _is_dirty()
-    with ui.dialog() as dialog, ui.card().classes("min-w-[320px] max-w-[480px]"):
-        ui.label("نسخ الاجتماع كقالب").classes("text-lg font-semibold")
-        if dirty:
-            body = (
-                "يوجد اجتماع مفتوح بتغييرات غير محفوظة. "
-                "سيُحذف رقم الجلسة، التاريخ، المواضيع، والملاحظات. "
-                "هل تريد المتابعة؟"
+        def _refresh_warn() -> None:
+            n = (name_input.value or "").strip()
+            overwrite_label.text = (
+                "سيُستبدل القالب القائم بهذا الاسم." if n in existing_names else ""
             )
-        else:
-            body = (
-                "سيُحذف رقم الجلسة، التاريخ، المواضيع، والملاحظات، "
-                "وستبقى بيانات المجلس والأعضاء. هل تريد المتابعة؟"
-            )
-        ui.label(body).classes("text-sm")
+
+        name_input.on_value_change(lambda _: _refresh_warn())
+        _refresh_warn()
+
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
             ui.button("إلغاء", on_click=dialog.close).props("flat")
 
-            def _ok() -> None:
+            def _save() -> None:
+                n = (name_input.value or "").strip()
+                if not n:
+                    _notify("الرجاء إدخال اسم.", type="negative")
+                    return
+                add_meeting_template(
+                    n,
+                    committee=_meeting.name or "",
+                    academic_year=_meeting.academic_year or "",
+                    approval_text=_meeting.approval_text or "",
+                    time_digital=_meeting.time_digital or "",
+                    members=[
+                        {
+                            "name": m.name or "",
+                            "role": m.role or "",
+                            "attendance": m.attendance or "",
+                            "excuse": m.excuse or "",
+                        }
+                        for m in _meeting.members
+                    ],
+                )
+                _notify(f"حُفظ القالب: {n}", type="positive")
                 dialog.close()
-                _apply_duplicate_template()
 
-            ui.button("نعم، انسخ", on_click=_ok).props(
-                "unelevated color=warning" if dirty else "unelevated color=primary"
-            )
+            ui.button("حفظ", on_click=_save).props("unelevated color=primary")
     dialog.open()
 
 
@@ -2410,12 +2483,6 @@ def _index() -> None:
             icon="history",
         ),
         _Command(
-            "نسخ كقالب",
-            _duplicate_as_template,
-            ("Ctrl", "D"),
-            icon="content_copy",
-        ),
-        _Command(
             "فتح مجلد الاجتماع",
             _open_meeting_folder,
             ("Ctrl", "Shift", "F"),
@@ -2526,9 +2593,6 @@ def _index() -> None:
                 .props("flat round dense color=white")
                 .tooltip("حفظ")
             )
-            ui.button(icon="content_copy", on_click=_duplicate_as_template).props(
-                "flat round dense color=white"
-            ).tooltip("نسخ الاجتماع كقالب")
             ui.button(icon="history", on_click=_open_recent_dialog).props(
                 "flat round dense color=white"
             ).tooltip("الاجتماعات الأخيرة")
@@ -2671,7 +2735,15 @@ def _index() -> None:
 
 def _front_matter_panel(meeting: Meeting) -> None:
     with ui.column().classes("w-full gap-4 p-4"):
-        ui.label("بيانات الاجتماع").classes("text-base font-semibold")
+        with ui.row().classes("w-full items-center justify-between"):
+            ui.label("بيانات الاجتماع").classes("text-base font-semibold")
+            ui.button(
+                "حفظ كقالب",
+                icon="bookmark_add",
+                on_click=_save_current_as_meeting_template,
+            ).props("flat dense").tooltip(
+                "حفظ بيانات المجلس والأعضاء كقالب لاجتماعات لاحقة"
+            )
         with ui.grid(columns=2).classes("w-full gap-3"):
             # ui.select with with_input acts as a combobox: pre-populated
             #     dropdown from known committees (recent meetings +

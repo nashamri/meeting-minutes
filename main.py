@@ -343,6 +343,72 @@ def remove_article_template(name: str, committee: str = "") -> None:
         save_article_templates(filtered)
 
 
+# --- Meeting templates -----------------------------------------------------
+# Reusable starting points for new meetings: committee name, academic year,
+# member roster, approval text, and meeting time — the fields that stay
+# constant across the recurring meetings of a council. Stored in config.json
+# under "meeting_templates" so they survive across sessions.
+
+
+def load_meeting_templates() -> list[dict]:
+    raw = _load_config().get("meeting_templates", [])
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    for r in raw:
+        if not isinstance(r, dict):
+            continue
+        name = r.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        out.append(r)
+    return out
+
+
+def save_meeting_templates(templates: list[dict]) -> None:
+    data = _load_config()
+    data["meeting_templates"] = templates
+    _save_config(data)
+
+
+def add_meeting_template(
+    name: str,
+    *,
+    committee: str = "",
+    academic_year: str = "",
+    approval_text: str = "",
+    time_digital: str = "",
+    members: list[dict] | None = None,
+) -> None:
+    """Save a meeting template, replacing any existing one with the same name."""
+    name = (name or "").strip()
+    if not name:
+        return
+    entry = {
+        "name": name,
+        "committee": committee or "",
+        "academic_year": academic_year or "",
+        "approval_text": approval_text or "",
+        "time_digital": time_digital or "",
+        "members": list(members or []),
+    }
+    templates = load_meeting_templates()
+    for i, t in enumerate(templates):
+        if t.get("name") == name:
+            templates[i] = entry
+            save_meeting_templates(templates)
+            return
+    templates.append(entry)
+    save_meeting_templates(templates)
+
+
+def remove_meeting_template(name: str) -> None:
+    templates = load_meeting_templates()
+    filtered = [t for t in templates if t.get("name") != name]
+    if len(filtered) != len(templates):
+        save_meeting_templates(filtered)
+
+
 def _read_version() -> str:
     try:
         return importlib.metadata.version(APP_NAME)
