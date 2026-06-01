@@ -1635,6 +1635,41 @@ def _make_snippet(text: str, query: str, width: int = 80) -> str:
     return prefix + flat[start:end] + suffix
 
 
+def _search_current_meeting(query: str) -> list[_SearchHit]:
+    """Same matching rules as _search_articles but against the in-memory
+    meeting — skips the disk walk entirely. Each article still contributes
+    at most one hit, labelled with the first matching field.
+
+    meeting_path is set to _loaded_meeting_path (or None for an unsaved
+    meeting) so _open_hit can recognise it as "already open" and skip the
+    reload.
+    """
+    q = (query or "").strip()
+    if not q:
+        return []
+    q_lower = q.lower()
+    label = (
+        _meeting_label_for_path(_loaded_meeting_path)
+        if _loaded_meeting_path is not None
+        else "الاجتماع الحالي"
+    )
+    hits: list[_SearchHit] = []
+    for i, article in enumerate(_meeting.articles):
+        for field_attr, field_label in _SEARCH_FIELDS:
+            text = getattr(article, field_attr, "") or ""
+            if q_lower in text.lower():
+                hits.append(_SearchHit(
+                    meeting_path=_loaded_meeting_path or Path(),
+                    meeting_label=label,
+                    article_index=i,
+                    article_title=(article.title or f"موضوع {i + 1}").strip(),
+                    field_label=field_label,
+                    snippet=_make_snippet(text, q),
+                ))
+                break
+    return hits
+
+
 def _search_articles(root: Path, query: str) -> list[_SearchHit]:
     """Walk meetings_root for meetings and substring-match `query` across
     article fields (title, body, decision, legal_refs, target).
@@ -1677,7 +1712,7 @@ def _search_articles(root: Path, query: str) -> list[_SearchHit]:
 
 
 def _open_search_dialog() -> None:
-    """Cross-meeting article search dialog (Ctrl+Shift+F).
+    """Article search dialog (Ctrl+F), scoped to the current meeting by default.
 
     Modelled on the command palette: input on top, results below. Search
     is triggered by Enter or by the explicit "بحث" button, not on every
@@ -1707,17 +1742,42 @@ def _open_search_dialog() -> None:
                 on_click=lambda: _run_search(),
             ).props("unelevated color=primary dense")
 
+        with ui.row().classes("items-center gap-2 self-start"):
+            ui.label("البحث في:").classes("text-sm text-gray-500")
+            # toggle-color=primary paints the selected button with the
+            # brand purple; the unselected one stays default-styled so the
+            # contrast makes the active choice obvious.
+            scope_toggle = (
+                ui.toggle(
+                    {"current": "هذا الاجتماع", "all": "كل الاجتماعات"},
+                    value="current",
+                )
+                .props("dense unelevated toggle-color=primary")
+            )
+
         results = ui.column().classes(
             "w-full gap-0 flex-1 overflow-y-auto"
         )
 
         def _open_hit(hit: _SearchHit) -> None:
             dialog.close()
-            _open_meeting_at(hit.meeting_path)
+            # Only reload from disk when navigating to a different meeting.
+            # Same-meeting hits (always the case for "current" scope, and
+            # possible for "all" scope when the user's match happens to be
+            # in the loaded meeting) just scroll — preserving any unsaved
+            # edits the user has in memory.
+            needs_open = (
+                hit.meeting_path != _loaded_meeting_path
+                and str(hit.meeting_path) != ""
+            )
+            if needs_open:
+                _open_meeting_at(hit.meeting_path)
             # Defer expand+scroll until after _open_meeting_at's refresh
             # has actually rendered the new article rows. setTimeout in
             # the browser is simpler than threading a NiceGUI ui.timer
-            # through this click handler.
+            # through this click handler. For same-meeting hits the rows
+            # are already mounted; a shorter delay is fine.
+            delay = 450 if needs_open else 80
             ui.run_javascript(
                 "setTimeout(() => {"
                 f"  const row = document.querySelector('.article-row-{hit.article_index}');"
@@ -1727,7 +1787,7 @@ def _open_search_dialog() -> None:
                 "    const header = row.querySelector('.q-expansion-item .q-item');"
                 "    if (header) header.click();"
                 "  }"
-                "}, 450);"
+                f"}}, {delay});"
             )
 
         def _render() -> None:
@@ -1771,10 +1831,19 @@ def _open_search_dialog() -> None:
             if not q:
                 return
             state["ran"] = True
-            state["hits"] = _search_articles(root, q)
+            if scope_toggle.value == "current":
+                state["hits"] = _search_current_meeting(q)
+            else:
+                state["hits"] = _search_articles(root, q)
             _render()
 
         search_input.on("keydown.enter.prevent", lambda _: _run_search())
+        # Re-run automatically when the user flips scope, but only after
+        # they've actually run a search at least once — otherwise the empty
+        # "اضغط Enter للبحث" state stays put.
+        scope_toggle.on_value_change(
+            lambda _: _run_search() if state["ran"] else None
+        )
 
         _render()
 
@@ -2346,11 +2415,11 @@ def _index() -> None:
         ),
         _Command(
             "فتح مجلد الاجتماع", _open_meeting_folder,
-            ("Ctrl", "F"), icon="folder",
+            ("Ctrl", "Shift", "F"), icon="folder",
         ),
         _Command(
             "بحث في الاجتماعات", _open_search_dialog,
-            ("Ctrl", "Shift", "F"),
+            ("Ctrl", "F"),
             when=lambda: load_meetings_root().is_dir(),
             icon="search",
         ),
