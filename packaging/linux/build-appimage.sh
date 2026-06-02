@@ -32,4 +32,5 @@ exec "\$HERE/usr/bin/$PROJECT_NAME" "\$@"
 EOF
 chmod +x "$APPDIR/AppRun"
 
-"$APPIMAGETOOL" --no-appstream "$APPDIR" "$DIST/$PROJECT_NAME-x86_64.AppImage"
+ARCH="$(uname -m)"
+"$APPIMAGETOOL" --no-appstream "$APPDIR" "$DIST/$PROJECT_NAME-$ARCH.AppImage"

@@ -129,15 +129,28 @@ jobs:
           if-no-files-found: error
 
   # --- Linux: PyInstaller binary wrapped into an AppImage --------------------
+  # arm64 covers Raspberry Pi 4/5 with a 64-bit OS. PySide6 publishes glibc
+  # aarch64 wheels from 6.8+, so no compile step is needed on the arm runner.
   linux:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x86_64
+            typst_triple: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            typst_triple: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       # ubuntu-latest ships with Android SDK (~10 GB), .NET (~2 GB), Swift
       # (~2 GB), Haskell GHC (~5 GB), and Boost. None of it is relevant for
       # a Python+typst+PySide6 build, and AppImage's mksquashfs needs lots
-      # of free disk to stage compression. Free ~25 GB up front.
+      # of free disk to stage compression. Free ~25 GB up front. The arm
+      # runner image ships much leaner, so most paths are no-ops there.
       - name: Free disk space
         run: |
           df -h /
@@ -153,7 +166,7 @@ jobs:
           python-version: "3.12"
 
       # AppImage's runtime needs FUSE 2 to mount itself on launch; the
-      # ubuntu-latest runner ships FUSE 3 by default.
+      # ubuntu runner images ship FUSE 3 by default.
       - name: Install system deps
         run: |
           sudo apt-get update
@@ -165,7 +178,7 @@ jobs:
           uv pip install pyinstaller
 
       - name: Vendor typst
-        run: ./scripts/fetch-typst.sh x86_64-unknown-linux-musl
+        run: ./scripts/fetch-typst.sh ${{ matrix.typst_triple }}
 
       - name: Build
         run: uv run pyinstaller meeting-minutes.spec --clean --noconfirm
@@ -173,7 +186,7 @@ jobs:
       - name: Download appimagetool
         run: |
           curl -L -o appimagetool \
-            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage
           chmod +x appimagetool
 
       - name: Build AppImage
@@ -183,8 +196,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: meeting-minutes-linux
-          path: dist/meeting-minutes-x86_64.AppImage
+          name: meeting-minutes-linux-${{ matrix.arch }}
+          path: dist/meeting-minutes-${{ matrix.arch }}.AppImage
           if-no-files-found: error
 
   # --- Release: only on tag pushes, after all builds succeed -----------------
