@@ -1,0 +1,40 @@
+name: Probe arm64 Linux
+
+# Throwaway probe: confirms PySide6 + camel-tools resolve and import on the
+# free ubuntu-24.04-arm runner before we wire arm64 into build.yml. Delete
+# once the arm64 matrix job lands.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show runner arch
+        run: |
+          uname -a
+          dpkg --print-architecture
+
+      - name: Set up uv + Python
+        uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.12"
+
+      - name: uv sync --extra linux
+        run: uv sync --extra linux
+
+      - name: Import PySide6 and report version
+        run: |
+          uv run python - <<'PY'
+          import PySide6, PySide6.QtCore
+          print("PySide6", PySide6.__version__)
+          print("Qt", PySide6.QtCore.qVersion())
+          PY
+
+      - name: Smoke-test pyinstaller install
+        run: |
+          uv pip install pyinstaller
+          uv run pyinstaller --version
