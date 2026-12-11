@@ -8,6 +8,7 @@ Same settings file, same meeting folders, same Typst output as the original.
 ./run.sh        # needs Nix; the first run builds Raven and installs the packages
 tests/run.sh    # drives the app offscreen, with a throwaway home folder
 packaging/windows/build.sh   # dist/meeting-minutes-windows.zip, built on Linux
+packaging/linux/build.sh     # dist/meeting-minutes-x86_64.AppImage, built on Linux
 ```
 
 ## Files
@@ -23,7 +24,7 @@ packaging/windows/build.sh   # dist/meeting-minutes-windows.zip, built on Linux
 | `underline.py` | underlines misspelled words while typing, with that checker |
 | `shell.nix` | Linux: Raven with our patches, Python, typst |
 | `flake.nix`, `package.nix`, `raven.nix` | `nix build` / `nix run` for the app, `nix develop` for the shell (nixpkgs pinned by `flake.lock`) |
-| `packaging/` | the Raven version (`raven.json`) and the Windows build |
+| `packaging/` | the Raven version (`raven.json`), the Windows build and the Linux AppImage build |
 | `patches/raven-arabic.patch` | the Arabic fixes to Raven |
 | `patches/raven-harfbuzz.patch` | HarfBuzz shaping, on top of the first |
 | `patches/raven-wrap.patch` | right-to-left lines wrap at their width as drawn |
