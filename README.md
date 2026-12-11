@@ -22,6 +22,7 @@ packaging/windows/build.sh   # dist/meeting-minutes-windows.zip, built on Linux
 | `spell_check.py` | spell check with the native Hunspell library and the same Arabic dictionary |
 | `underline.py` | underlines misspelled words while typing, with that checker |
 | `shell.nix` | Linux: Raven with our patches, Python, typst |
+| `flake.nix` | the same shell for `nix develop`, with nixpkgs pinned by `flake.lock` |
 | `packaging/` | the Raven version (`raven.json`) and the Windows build |
 | `patches/raven-arabic.patch` | the Arabic fixes to Raven |
 | `patches/raven-harfbuzz.patch` | HarfBuzz shaping, on top of the first |
