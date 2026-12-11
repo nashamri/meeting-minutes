@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import raven as r
 
 import app as appmodule
+import logic
 import main
 from typst_io import read_meeting
 
@@ -69,6 +70,13 @@ def key(code, modifiers=0) -> None:
     frames()
 
 
+def type_combo(name: str, text: str) -> None:
+    """Into the text of an editable combo box: a click puts the cursor there (focus alone does not)."""
+    click(name)
+    r.Rwindow_inject_text(app.window, text)
+    frames()
+
+
 def type_into(name: str, text: str) -> None:
     widget = find(name)
     r.Rwidget_focus(widget)
@@ -89,10 +97,42 @@ r.Rcombo_box_set_text(find("committee"), "لجنة الاختبار")
 meeting.name = "لجنة الاختبار"
 type_into("number", "7")
 type_into("year", "1448هـ")
-type_into("time", "13:30")
+type_combo("time", "1:30 م")
 check("number becomes a word", meeting.number == "السابعة", meeting.number)
 check("time becomes a phrase", meeting.time == "الواحدة والنصف ظهراً", meeting.time)
+check("time is kept as 24-hour", meeting.time_digital == "13:30", meeting.time_digital)
+note = lambda key: r.Rlabel_get_text(app.marks[key]["note"])
+check("the sentence for the minutes is shown", "الواحدة والنصف ظهراً" in note("time"), note("time"))
+for typed, expected in (("9 ص", "09:00"), ("١٣٣٠", "13:30"), ("5", "17:00"), ("12 ظهراً", "12:00"), ("8:05", "08:05"),
+                        ("12:30 ص", "00:30"), ("25:00", None), ("بلا", None), ("8:5", None), ("1:30 ز", None)):
+    check(f"time {typed!r} reads as {expected}", logic._parse_time_text(typed) == expected, logic._parse_time_text(typed))
+check("the list has the half hours", logic._time_choices()[0] == "7:00 ص" and "1:30 م" in logic._time_choices())
+type_combo("time", "x")
+check("a time that is not understood is said, in red", app.bad_time and "لم أفهم" in note("time"), note("time"))
+check("and it stops a save", "time" in app.blocking_problems())
+app.show_errors = False
+key(r.R_KEY_BACKSPACE)
+check("the time is understood again once corrected", not app.bad_time and "time" not in app.blocking_problems(), note("time"))
 check("typing makes it dirty", app.is_dirty())
+# --- a save with the form not filled
+saved_name, saved_year = meeting.name, meeting.academic_year
+meeting.name, meeting.academic_year = "", ""
+app.switch_tab(appmodule.ARTICLES)
+check("an unfilled form refuses the save", app.destination() is None)
+check("and opens the form", app.active_tab == appmodule.FRONT)
+check("with the missing fields noted", "مطلوب" in note("name") and "مطلوبة" in note("year"), (note("name"), note("year")))
+meeting.name, meeting.academic_year = saved_name, saved_year
+app.refresh_marks()
+check("the notes go once it is filled", note("name") == "" and note("year") == "", (note("name"), note("year")))
+check("a filled form gives its folder", app.destination() is not None)
+meeting.date = ""
+meeting.time_digital = ""
+asked = []
+app.confirm = lambda heading, text, ok, action: asked.append(text)
+app.compile()
+check("an export without date and time asks first", len(asked) == 1 and "التاريخ" in asked[0] and "الوقت" in asked[0], asked)
+meeting.date, meeting.time_digital = "11 / 12 / 2026", "13:30"
+del app.confirm
 click("add-member")
 type_into("member-0", "د. سارة")
 check("member typed", [m.name for m in meeting.members] == ["د. سارة"], meeting.members)

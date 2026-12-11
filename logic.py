@@ -519,3 +519,70 @@ def _fetch_latest_release_blocking() -> dict | None:
             return json.loads(resp.read().decode("utf-8"))
     except Exception:
         return None
+
+
+# --- typing a time ----------------------------------------------------------------
+
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_MARKS = dict.fromkeys(("ص", "صباحا", "صباحاً", "am", "a"), "am")
+_MARKS.update(dict.fromkeys(("م", "مساء", "مساءً", "عصرا", "عصراً", "pm", "p"), "pm"))
+_MARKS.update(dict.fromkeys(("ظهرا", "ظهراً"), "noon"))
+_MARKS.update(dict.fromkeys(("ليلا", "ليلاً"), "night"))
+_TIME_RE = re.compile(r"^(\d{1,2})(?:[:.٫،,](\d{2}))?(?!\d)\s*(.*)$")
+_TIME_COMPACT_RE = re.compile(r"^(\d{3,4})(?!\d)\s*(.*)$")
+_DIACRITICS_RE = re.compile("[ً-ْـ]")
+
+
+def _parse_time_text(text: str) -> str | None:
+    """What a person types for a time → 'HH:MM' (24h), or None when it is not a time.
+
+    Accepts 13:30, 1:30 م, 1.30pm, 130م, ١٣٣٠, 9 ص, 9 صباحاً, 12 ظهراً ...
+    Without ص or م, an hour from 1 to 6 is taken as the afternoon and 7 to 11 as the
+    morning (meetings are in working hours); 13 to 23 and 0 are read as 24-hour.
+    """
+    s = _DIACRITICS_RE.sub("", (text or "").translate(_ARABIC_DIGITS)).strip().lower()
+    match = _TIME_COMPACT_RE.match(s)
+    if match:
+        number, rest = int(match.group(1)), match.group(2)
+        hour, minute = number // 100, number % 100
+    else:
+        match = _TIME_RE.match(s)
+        if not match:
+            return None
+        hour, minute, rest = int(match.group(1)), int(match.group(2) or 0), match.group(3)
+    rest = rest.replace(".", "").replace(" ", "")
+    mark = _MARKS.get(rest) if rest else None
+    if rest and mark is None:
+        return None
+    if not (0 <= minute <= 59) or not (0 <= hour <= 23):
+        return None
+    if hour > 12 or hour == 0:
+        if mark == "am" and hour > 12:
+            return None
+        if mark in ("pm", "noon", "night") and hour == 0:
+            return None
+        return f"{hour:02d}:{minute:02d}"
+    if mark == "am":
+        hour = 0 if hour == 12 else hour
+    elif mark in ("pm", "noon"):
+        hour = hour if hour == 12 else hour + 12
+    elif mark == "night":
+        hour = 0 if hour == 12 else hour + 12 if hour >= 6 else hour
+    elif mark is None:
+        if 1 <= hour <= 6:
+            hour += 12
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _time_display(hhmm: str) -> str:
+    """'13:30' → '1:30 م'."""
+    parts = (hhmm or "").split(":")
+    if len(parts) != 2 or not all(p.isdigit() for p in parts):
+        return hhmm or ""
+    hour, minute = int(parts[0]), int(parts[1])
+    return f"{hour % 12 or 12}:{minute:02d} {'ص' if hour < 12 else 'م'}"
+
+
+def _time_choices() -> list[str]:
+    """The times offered in the list: every half hour from 7:00 ص to 9:00 م."""
+    return [_time_display(f"{h:02d}:{m:02d}") for h in range(7, 22) for m in (0, 30) if (h, m) != (21, 30)]

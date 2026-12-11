@@ -380,58 +380,77 @@ class App:
                       tooltip="حفظ بيانات المجلس والأعضاء كقالب لاجتماعات لاحقة"),
         ))
 
-        word = self.muted("")
-        phrase = self.muted("")
+        self.marks = {}  # the fields of the form: where their note and red outline are
+        self.show_errors = False
+        self.bad_time = False
 
-        def show_word():
-            logic._sync_number_word(m)
-            r.Rlabel_set_text(word, f"يكتب في المحضر: الجلسة {m.number}" if m.number else "")
+        def field(key, text, widget, **kw):
+            """A field with its name above it and a line of notes below (the line keeps its height)."""
+            outer = ui.border(widget, padding=2, radius=9)
+            note = ui.label("", size=12, role=r.R_COLOR_TEXT_PLACEHOLDER, height=18)
+            self.marks[key] = {"outer": outer, "note": note, "info": "", "widget": widget}
+            return ui.vbox(self.muted(text, size=13), outer, note, spacing=3, **kw)
 
-        def show_time():
-            logic._sync_time_phrase(m)
-            if m.time_digital and m.time:
-                r.Rlabel_set_text(phrase, f"الوقت: {m.time_digital} ({m.time})")
-            else:
-                r.Rlabel_set_text(phrase, f"الوقت: {m.time_digital}" if m.time_digital else "")
+        def info(key, text):
+            self.marks[key]["info"] = text
+            self.refresh_marks()
+
+        def set_name(text):
+            self.set_name(text)
+            self.refresh_marks()
+
+        def set_year(text):
+            m.academic_year = text
+            self.refresh_marks()
 
         def set_number(text):
             m.number_num = text
-            show_word()
+            logic._sync_number_word(m)
+            info("number", f"يكتب في المحضر: الجلسة {m.number}" if m.number else "")
+
+        def set_date(text):
+            m.date = text
+            iso = logic._date_from_display(text)
+            info("date", logic._arabic_full_date(iso) if iso else "")
 
         def set_time(text):
-            m.time_digital = text
-            show_time()
+            text = (text or "").strip()
+            parsed = logic._parse_time_text(text) if text else ""
+            self.bad_time = parsed is None
+            if parsed is not None:
+                m.time_digital = parsed
+                logic._sync_time_phrase(m)
+            info("time", f"يكتب في المحضر: {m.time}" if parsed and m.time else "")
 
         iso = logic._date_from_display(m.date)
-        date_input = ui.text_input(m.date, lambda t: setattr(m, "date", t), fill=1, name="date", placeholder="اليوم / الشهر / السنة م")
-        time_input = ui.text_input(m.time_digital, set_time, width=90, name="time", placeholder="HH:MM")
+        date_input = ui.text_input(m.date, set_date, fill=1, name="date", placeholder="اليوم / الشهر / السنة م")
+        time_input = ui.combo(logic._time_choices(), logic._time_display(m.time_digital), set_time, editable=True, name="time")
 
         def picked_date(year, month, day):
-            m.date = logic._date_to_display(f"{year}-{month:02d}-{day:02d}")
-            r.Rtext_input_set_text(date_input, m.date)
+            text = logic._date_to_display(f"{year}-{month:02d}-{day:02d}")
+            r.Rtext_input_set_text(date_input, text)
+            set_date(text)
 
-        def picked_time(hour, minute):
-            set_time(f"{hour:02d}:{minute:02d}")
-            r.Rtext_input_set_text(time_input, m.time_digital)
-
-        parts = (m.time_digital or "").split(":")
-        clock = (int(parts[0]), int(parts[1])) if len(parts) == 2 and all(p.isdigit() for p in parts) else None
-
-        form = ui.grid()
-        fields = [
-            ("اسم المجلس / اللجنة", ui.combo(self.known_committees(), m.name, self.set_name, editable=True, name="committee")),
-            ("رقم الجلسة", ui.vbox(ui.text_input(m.number_num, set_number, name="number"), word, spacing=2)),
-            ("التاريخ", ui.hbox(date_input, ui.date_picker(picked_date, tuple(map(int, iso.split("-"))) if iso else None, width=150), spacing=6)),
-            ("الوقت", ui.vbox(ui.hbox(time_input, ui.time_picker(picked_time, clock, width=130), spacing=6), phrase, spacing=2)),
-            ("السنة الأكاديمية", ui.text_input(m.academic_year, lambda t: setattr(m, "academic_year", t), name="year")),
-        ]
-        for row, (text, widget) in enumerate(fields):
-            ui.cell(form, ui.label(text, valign=r.R_VALIGN_TOP, pad=(0, 7, 8, 0)), 0, row)
-            ui.cell(form, widget, 1, row)
-        r.Rgrid_set_column_fill(form, 1, 1.0)
-        ui.add(page, form)
-        show_word()
-        show_time()
+        committee = ui.combo(self.known_committees(), m.name, set_name, editable=True, name="committee")
+        year = ui.text_input(m.academic_year, set_year, name="year", placeholder="مثال: 1448هـ")
+        number = ui.text_input(m.number_num, set_number, name="number")
+        picker = ui.date_picker(picked_date, tuple(map(int, iso.split("-"))) if iso else None, width=140)
+        ui.add(page, ui.hbox(
+            field("name", "اسم المجلس / اللجنة", committee, fill=3),
+            field("year", "السنة الأكاديمية", year, fill=1),
+            spacing=12,
+        ))
+        ui.add(page, ui.hbox(
+            field("number", "رقم الجلسة", number, fill=2),
+            field("date", "التاريخ", ui.hbox(date_input, picker, spacing=6), fill=5),
+            field("time", "الوقت", time_input, fill=3),
+            spacing=12,
+        ))
+        set_number(m.number_num)
+        set_date(m.date)
+        set_time(logic._time_display(m.time_digital))
+        self.bad_time = False
+        self.refresh_marks()
 
         ui.add(page, ui.hbox(self.title("الأعضاء"), ui.spacer(),
                              ui.button("إضافة عضو", self.add_member, icon_name="add", name="add-member")))
@@ -441,6 +460,59 @@ class App:
 
     def set_name(self, text: str) -> None:
         self.meeting.name = text
+
+    # what the form needs: these stop a save; the date and the time only ask a question when exporting
+    _BLOCKING = ("name", "year", "number", "time")
+
+    def front_problems(self) -> dict[str, str]:
+        m = self.meeting
+        problems = {}
+        if not (m.name or "").strip():
+            problems["name"] = "اسم المجلس مطلوب"
+        if not (m.academic_year or "").strip():
+            problems["year"] = "السنة الأكاديمية مطلوبة"
+        number = logic._normalize_meeting_number(m.number_num)
+        if not number:
+            problems["number"] = "رقم الجلسة مطلوب"
+        elif not number.isdigit():
+            problems["number"] = "رقم الجلسة يجب أن يكون عدداً صحيحاً"
+        if (m.date or "").strip() and not logic._date_from_display(m.date):
+            problems["date"] = "اكتب التاريخ هكذا: 11 / 12 / 2026"
+        if getattr(self, "bad_time", False):
+            problems["time"] = "لم أفهم الوقت. مثال: 1:30 م أو 13:30"
+        return problems
+
+    def blocking_problems(self) -> dict[str, str]:
+        return {key: text for key, text in self.front_problems().items() if key in self._BLOCKING}
+
+    def refresh_marks(self) -> None:
+        """Notes under the fields, and a red outline round those with a problem. A missing
+        field is marked only after a save was refused; a field that is badly written, at once."""
+        marks = getattr(self, "marks", None)
+        if not marks:
+            return
+        problems = self.front_problems()
+        for key, mark in marks.items():
+            problem = problems.get(key)
+            badly_written = key in ("date", "time") or (key == "number" and (self.meeting.number_num or "").strip())
+            shown = problem if problem and (self.show_errors or badly_written) else None
+            r.Rborder_set_outline(mark["outer"], 1.5 if shown else 0.0, *ui.color(r.R_COLOR_DANGER))
+            r.Rlabel_set_text(mark["note"], shown or mark["info"])
+            r.Rlabel_set_color(mark["note"], *ui.color(r.R_COLOR_DANGER if shown else r.R_COLOR_TEXT_PLACEHOLDER))
+
+    def refuse_save(self, problems: dict[str, str]) -> None:
+        """Shows what is missing: the form opens, marks the fields and puts the cursor in the first."""
+        self.show_errors = True
+        self.switch_tab(FRONT)
+        self.refresh_marks()
+        for key in self._BLOCKING:
+            if key in problems and key in self.marks:
+                r.Rwidget_focus(self.marks[key]["widget"])
+                break
+        missing = [text.removesuffix(" مطلوب").removesuffix(" مطلوبة") for text in problems.values() if text.endswith(("مطلوب", "مطلوبة"))]
+        others = [text for text in problems.values() if not text.endswith(("مطلوب", "مطلوبة"))]
+        message = ("الرجاء تعبئة: " + "، ".join(missing)) if missing else ""
+        self.notify("\n".join(filter(None, [message, *others])), "negative")
 
     def build_members(self) -> None:
         ui.clear(self.members_box)
@@ -1181,14 +1253,11 @@ class App:
 
     def destination(self) -> Path | None:
         m = self.meeting
+        problems = self.blocking_problems()
+        if problems:
+            self.refuse_save(problems)
+            return None
         name, year, number = (m.name or "").strip(), (m.academic_year or "").strip(), (m.number_num or "").strip()
-        missing = [text for value, text in ((name, "اسم المجلس"), (year, "السنة الأكاديمية"), (number, "رقم الجلسة")) if not value]
-        if missing:
-            self.notify("الرجاء تعبئة: " + "، ".join(missing), "negative")
-            return None
-        if not number.isdigit():
-            self.notify("رقم الجلسة يجب أن يكون عدداً صحيحاً.", "negative")
-            return None
         clean = logic._sanitize_path_component
         return load_meetings_root() / clean(name) / clean(year) / clean(number) / logic._MEETING_SUBDIR
 
@@ -1252,6 +1321,12 @@ class App:
     # --- PDF -----------------------------------------------------------------
 
     def compile(self) -> None:
+        m = self.meeting
+        empty = [text for value, text in ((m.date, "التاريخ"), (m.time_digital, "الوقت")) if not (value or "").strip()]
+        if empty and not self.blocking_problems():
+            self.confirm("بيانات ناقصة", "لم يُكتب " + " ولا ".join(empty) + ": سيظهر فارغاً في المحضر. هل تريد التصدير؟",
+                         "تصدير", lambda: self.save(then=self.start_compile))
+            return
         self.save(then=self.start_compile)
 
     def start_compile(self, folder: Path) -> None:
