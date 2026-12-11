@@ -1,0 +1,134 @@
+diff --git a/src/render/font.c b/src/render/font.c
+index 21688580..12a7d7ab 100644
+--- a/src/render/font.c
++++ b/src/render/font.c
+@@ -967,6 +967,67 @@ int rvn_text_spans(rvn_font_t* font, float size, const char* text, int length, i
+ 	return n;
+ }
+ 
++static float rvn_fit_width(rvn_font_t* font, float size, const char* text, int length, int count_spaces) {
++	if (!count_spaces) while (length > 0 && (text[length - 1] == ' ' || text[length - 1] == '\t')) length--;
++	return length > 0 ? rvn_text_width(font, size, text, length) : 0.0f;
++}
++
++/* The last of the cuts (growing byte offsets) whose row fits, or -1: steps that double, then halves. */
++static int rvn_fit_search(rvn_font_t* font, float size, const char* text, const int* cuts, int count,
++	float max_width, int count_spaces) {
++	int fits = -1, i = 0, step = 1, over;
++	while (i < count && rvn_fit_width(font, size, text, cuts[i], count_spaces) <= max_width + 0.01f) {
++		fits = i;
++		i += step;
++		step *= 2;
++	}
++	over = i < count ? i : count;
++	while (over - fits > 1) {
++		int middle = fits + (over - fits) / 2;
++		if (rvn_fit_width(font, size, text, cuts[middle], count_spaces) <= max_width + 0.01f) fits = middle;
++		else over = middle;
++	}
++	return fits;
++}
++
++/* A mark or a joiner: a row does not start with it. */
++static int rvn_fit_attached(uint32_t c) {
++	return (c >= 0x0300 && c <= 0x036F) || (c >= 0x0591 && c <= 0x05C7) || (c >= 0x0610 && c <= 0x061A) ||
++		(c >= 0x064B && c <= 0x065F) || c == 0x0670 || (c >= 0x06D6 && c <= 0x06ED) || (c >= 0x08D3 && c <= 0x08FF) || c == 0x200D;
++}
++
++int rvn_text_fit(rvn_font_t* font, float size, const char* text, int length, float max_width, int count_spaces, float* row_width) {
++	int* cuts = (int*)rvn_alloc(((size_t)length + 1) * sizeof(int));
++	int count = 0, i, found, result;
++
++	/* after each space, and the end */
++	for (i = 1; i < length; i++) {
++		if (text[i - 1] == ' ' || text[i - 1] == '\t') cuts[count++] = i;
++	}
++	cuts[count++] = length;
++	found = rvn_fit_search(font, size, text, cuts, count, max_width, count_spaces);
++	if (found >= 0) {
++		result = cuts[found];
++	} else {
++		/* the first word alone is wider than the row: cut inside it, between letters */
++		const char* cursor = text;
++		const char* end = text + cuts[0];
++		int word = cuts[0];
++		count = 0;
++		while (cursor < end) {
++			const char* start = cursor;
++			uint32_t c = rvn_utf8_decode(&cursor, end);
++			if (start > text && !rvn_fit_attached(c)) cuts[count++] = (int)(start - text);
++		}
++		if (!count) cuts[count++] = word;
++		found = rvn_fit_search(font, size, text, cuts, count, max_width, count_spaces);
++		result = cuts[found < 0 ? 0 : found];
++	}
++	if (row_width) *row_width = rvn_fit_width(font, size, text, result, R_FALSE);
++	rvn_free(cuts);
++	return result;
++}
++
+ int rvn_text_wrap(rvn_font_t* font, float size, const char* text, int length, float max_width, float* line_width) {
+ 	const char* cursor = text;
+ 	const char* end;
+@@ -978,8 +1039,16 @@ int rvn_text_wrap(rvn_font_t* font, float size, const char* text, int length, fl
+ 
+ 	if (line_width) *line_width = 0.0f;
+ 	if (!font) return 0;
+-	size *= rvn_a11y_text_scale();
+ 	length = rvn_text_length(text, length);
++	if (max_width > 0.0f && length > 0) {
++		const char* newline = (const char*)memchr(text, '\n', (size_t)length);
++		int line = newline ? (int)(newline - text) : length;
++		if (line > 0 && rvn_bidi_needed(text, line)) {
++			int row = rvn_text_fit(font, size, text, line, max_width, R_FALSE, line_width);
++			return row == line && newline ? row + 1 : row;
++		}
++	}
++	size *= rvn_a11y_text_scale();
+ 	end = text + length;
+ 
+ 	while (cursor < end) {
+diff --git a/src/render/font.h b/src/render/font.h
+index d44ac4de..2ae4a38c 100644
+--- a/src/render/font.h
++++ b/src/render/font.h
+@@ -79,6 +79,15 @@ int rvn_text_hit(rvn_font_t* font, float size, const char* text, int length, flo
+  */
+ int rvn_text_spans(rvn_font_t* font, float size, const char* text, int length, int from, int to, float* spans, int max);
+ 
++/**
++ * The first row of a right-to-left or mixed line, measured as it is drawn:
++ * joined letters are narrower than the same letters one by one.
++ * @param length One line, without '\n'.
++ * @param count_spaces R_TRUE when the spaces a row ends with take room too.
++ * @return The bytes of the row (at least one character); its width in `row_width`.
++ */
++int rvn_text_fit(rvn_font_t* font, float size, const char* text, int length, float max_width, int count_spaces, float* row_width);
++
+ /**
+  * Number of bytes of `text` that fit in `max_width` when breaking at spaces
+  * (at least one character). Stops after a '\n'.
+diff --git a/src/widgets/text_editor.c b/src/widgets/text_editor.c
+index 5b952964..269ec9ba 100644
+--- a/src/widgets/text_editor.c
++++ b/src/widgets/text_editor.c
+@@ -1109,6 +1109,19 @@ static void rvn_ed_wrap_line(const rvn_ed_metrics_t* m, rvn_ed_line_t* line, flo
+ 	float x = 0.0f;
+ 	int* breaks = NULL;
+ 
++	/* right-to-left rows are measured as they are drawn */
++	if (rvn_ed_row_bidi(m, line->text, 0, line->length)) {
++		while (row_start < line->length) {
++			row_start += rvn_text_fit(m->font, m->size, line->text + row_start, line->length - row_start, width - 2.0f, R_TRUE, NULL);
++			if (row_start >= line->length) break;
++			if (count + 1 > breaks_cap) {
++				breaks_cap = breaks_cap ? breaks_cap * 2 : 4;
++				breaks = (int*)rvn_realloc(breaks, sizeof(int) * (size_t)breaks_cap);
++			}
++			breaks[count++] = row_start;
++		}
++		i = line->length;
++	}
+ 	while (i < line->length) {
+ 		int next = rvn_utf8_next(line->text, line->length, i);
+ 		float after = rvn_ed_advance(m, line->text, i, next, x);

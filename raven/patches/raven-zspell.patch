@@ -1,0 +1,233 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c2b58e70..c1a002da 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -146,6 +146,7 @@ set(RAVEN_PUBLIC_HEADERS
+ 	include/raven/raven_backend.h
+ 	include/raven/raven_host.h
+ 	include/raven/raven_testing.h
++	include/raven/raven_spell_checker.h
+ 	include/raven/raven_android.h
+ 	include/raven/raven_vulkan.h
+ )
+diff --git a/include/raven/raven_spell_checker.h b/include/raven/raven_spell_checker.h
+new file mode 100644
+index 00000000..aaebd4ff
+--- /dev/null
++++ b/include/raven/raven_spell_checker.h
+@@ -0,0 +1,35 @@
++/**
++ * Raven - raven/raven_spell_checker.h
++ * A spell checker of the application, in the place of the one of the system:
++ * the same words on every machine. The underlines of TextInput and
++ * TextEditor, their menu of corrections and Rspell_* use it.
++ * Not part of Raven.h.
++ */
++
++#ifndef RAVEN_SPELL_CHECKER_H
++#define RAVEN_SPELL_CHECKER_H
++
++#include "raven_core.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++	/** R_TRUE when the word (UTF-8) is spelled correctly, or is not one the checker knows how to judge. */
++	typedef int (*RSpellWordCallback)(const char* word, void* user_data);
++	/** The corrections of a word, best first, one per line; NULL for none. Read before the next call. */
++	typedef const char* (*RSpellSuggestCallback)(const char* word, void* user_data);
++	/** The user added the word to their dictionary. */
++	typedef void (*RSpellLearnCallback)(const char* word, void* user_data);
++
++	/**
++	 * @brief Replaces the checker of the system (check == NULL: back to it).
++	 * May be called before or after Rinit. suggest and learn may be NULL.
++	 */
++	RAVEN_API void Rspell_set_checker(RSpellWordCallback check, RSpellSuggestCallback suggest, RSpellLearnCallback learn, void* user_data);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/platform/spell.c b/src/platform/spell.c
+index 4bf02eaf..da8bcb6c 100644
+--- a/src/platform/spell.c
++++ b/src/platform/spell.c
+@@ -8,6 +8,7 @@
+ 
+ #include "spell.h"
+ #include "../core/context.h"
++#include <raven/raven_spell_checker.h>
+ 
+ /** The suggestions kept by Rspell_suggest. */
+ #define RVN_SPELL_MAX_SUGGESTIONS 16
+@@ -257,6 +258,12 @@ typedef enum rvn_spell_class_t {
+ } rvn_spell_class_t;
+ 
+ static rvn_spell_class_t rvn_spell_class(uint32_t c) {
++	/* the digits and the punctuation of Arabic are not part of its words */
++	if ((c >= 0x0660 && c <= 0x0669) || (c >= 0x06F0 && c <= 0x06F9)) return RVN_SPELL_MARK;
++	if ((c >= 0x0600 && c <= 0x060F) || (c >= 0x061B && c <= 0x061F) || (c >= 0x066A && c <= 0x066D) || c == 0x06D4 ||
++		c == 0xFD3E || c == 0xFD3F) {
++		return RVN_SPELL_PUNCTUATION;
++	}
+ 	if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0xA0 || c == 0x3000 || (c >= 0x2000 && c <= 0x200B)) return RVN_SPELL_SPACE;
+ 	if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return RVN_SPELL_LETTER;
+ 	if ((c >= '0' && c <= '9') || c == '_' || (c >= 0xFF10 && c <= 0xFF19)) return RVN_SPELL_MARK;
+@@ -316,6 +323,75 @@ void rvn_spell_words(const char* text, int length, rvn_spell_range_fn word, void
+ 	}
+ }
+ 
++/* ---------------------------------------------------------------------------
++ *  A checker of the application (raven_spell_checker.h)
++ * ------------------------------------------------------------------------- */
++
++static struct {
++	RSpellWordCallback check;
++	RSpellSuggestCallback suggest;
++	RSpellLearnCallback learn;
++	void* user;
++} g_custom;
++
++typedef struct rvn_custom_job_t {
++	const char* text;
++	rvn_spell_range_fn add;
++	void* user;
++} rvn_custom_job_t;
++
++static void rvn_custom_word(void* user, int start, int end) {
++	rvn_custom_job_t* job = (rvn_custom_job_t*)user;
++	char* word = rvn_strndup(job->text + start, (size_t)(end - start));
++	if (word && !g_custom.check(word, g_custom.user)) job->add(job->user, start, end);
++	rvn_free(word);
++}
++
++static int rvn_custom_check(const char* language, const char* text, int length, rvn_spell_range_fn add, void* user) {
++	rvn_custom_job_t job;
++	RVN_UNUSED(language);
++	job.text = text;
++	job.add = add;
++	job.user = user;
++	rvn_spell_words(text, length, rvn_custom_word, &job);
++	return R_TRUE;
++}
++
++static int rvn_custom_suggest(const char* language, const char* word, rvn_spell_word_fn add, void* user) {
++	const char* at = g_custom.suggest ? g_custom.suggest(word, g_custom.user) : NULL;
++	char* list;
++	char* line;
++	RVN_UNUSED(language);
++	if (!at) return R_TRUE;
++	/* (copied: adding a word may call the application, which writes its list again) */
++	list = rvn_strdup(at);
++	for (line = list; line && *line;) {
++		char* next = strchr(line, '\n');
++		if (next) *next++ = 0;
++		if (*line) add(user, line);
++		line = next;
++	}
++	rvn_free(list);
++	return R_TRUE;
++}
++
++static void rvn_custom_learn(const char* language, const char* word) {
++	RVN_UNUSED(language);
++	if (g_custom.learn) g_custom.learn(word, g_custom.user);
++}
++
++static const rvn_spell_engine_t g_custom_engine = {
++	"application", NULL, NULL, NULL, NULL, NULL, rvn_custom_check, rvn_custom_suggest, rvn_custom_learn
++};
++
++void Rspell_set_checker(RSpellWordCallback check, RSpellSuggestCallback suggest, RSpellLearnCallback learn, void* user_data) {
++	g_custom.check = check;
++	g_custom.suggest = suggest;
++	g_custom.learn = learn;
++	g_custom.user = user_data;
++	rvn_spell_set_engine(check ? &g_custom_engine : NULL);
++}
++
+ /* ---------------------------------------------------------------------------
+  *  API
+  * ------------------------------------------------------------------------- */
+diff --git a/src/widget/window.c b/src/widget/window.c
+index 8f2d27e6..a13f56b7 100644
+--- a/src/widget/window.c
++++ b/src/widget/window.c
+@@ -749,6 +749,10 @@ static void rvn_window_layout_popup(rvn_window_t* window, rvn_popup_t* popup) {
+ 			if (x + width > area.x && popup->anchor.x - width >= 0.0f) x = popup->anchor.x - width;
+ 			break;
+ 		case RVN_POPUP_AT:
++			/* a context menu opens toward the left of the pointer, right to left */
++			if (popup->root->cls->type == R_WIDGET_MENU && rvn_widget_is_rtl(popup->root) && popup->anchor.x - width >= 0.0f) {
++				x = popup->anchor.x - width;
++			}
+ 			break;
+ 	}
+ 	x = rvn_clampf(x, 0.0f, rvn_maxf(0.0f, area.x - width));
+diff --git a/src/widgets/menu.c b/src/widgets/menu.c
+index 39a0264d..9d944352 100644
+--- a/src/widgets/menu.c
++++ b/src/widgets/menu.c
+@@ -541,9 +541,13 @@ static void rvn_menu_paint(rvn_widget_t* widget, RPainter* painter) {
+ 			rvn_paint_image(painter, rvn_rect(row.x + RVN_MENU_GUTTER - RVN_MENU_PADDING, floorf(row.y + (row.h - RVN_MENU_ICON) * 0.5f),
+ 				RVN_MENU_ICON, RVN_MENU_ICON), item->icon, item->icon_uv, tint, 0.0f);
+ 		}
+-		rvn_paint_text_in(painter, R_INVALID_ID, font_size,
+-			rvn_rect(row.x + RVN_MENU_GUTTER - RVN_MENU_PADDING + (icons ? RVN_MENU_ICON_COLUMN : 0.0f), row.y, row.w, row.h), 0.0f,
+-			rvn_menu_entry_text(child), -1, color);
++		{
++			float start = RVN_MENU_GUTTER - RVN_MENU_PADDING + (icons ? RVN_MENU_ICON_COLUMN : 0.0f);
++			/* right to left the text ends at the right of its box, which must stay inside the menu */
++			rvn_paint_text_in(painter, R_INVALID_ID, font_size,
++				rvn_rect(row.x + start, row.y, painter->rtl ? row.w - start * 2.0f : row.w, row.h), 0.0f,
++				rvn_menu_entry_text(child), -1, color);
++		}
+ 
+ 		if (child->cls->type == R_WIDGET_MENU) {
+ 			rvn_paint_icon(painter, RVN_ICON_CHEVRON_RIGHT, row.x + row.w - 10.0f, row.y + row.h * 0.5f, 7.0f, color);
+diff --git a/src/widgets/text_editor.c b/src/widgets/text_editor.c
+index 269ec9ba..bcdc3503 100644
+--- a/src/widgets/text_editor.c
++++ b/src/widgets/text_editor.c
+@@ -1847,11 +1847,14 @@ static void rvn_ed_spell_paint_row(rvn_text_editor_t* ed, RPainter* painter, con
+ 	if (l->spell.count == 0 || !rvn_spell_line_current(&l->spell, l->text, l->length)) return;
+ 	for (i = 0; i < l->spell.count; i++) {
+ 		int from = rvn_maxi(l->spell.ranges[i * 2], begin), to = rvn_mini(l->spell.ranges[i * 2 + 1], end);
+-		float x0;
++		float spans[8];
++		int count, k;
+ 		if (to <= from) continue;
+ 		if (focused && rvn_ed_spell_at_caret(ed, line, l->spell.ranges[i * 2], l->spell.ranges[i * 2 + 1])) continue;
+-		x0 = rvn_ed_advance(m, l->text, begin, from, 0.0f);
+-		rvn_paint_spelling(painter, x + x0, x + rvn_ed_advance(m, l->text, from, to, x0), y + m->line_height - 1.0f, wave);
++		count = rvn_ed_row_spans(m, l->text, begin, end, from, to, spans, 4);
++		for (k = 0; k < count; k++) {
++			rvn_paint_spelling(painter, x + spans[k * 2], x + spans[k * 2 + 1], y + m->line_height - 1.0f, wave);
++		}
+ 	}
+ }
+ 
+diff --git a/src/widgets/textedit.c b/src/widgets/textedit.c
+index 18614537..60fe3a34 100644
+--- a/src/widgets/textedit.c
++++ b/src/widgets/textedit.c
+@@ -479,8 +479,14 @@ static void rvn_te_paint_scoped(rvn_textedit_t* edit, const rvn_widget_t* widget
+ 		for (i = 0; i < spelling->count; i++) {
+ 			int from = spelling->ranges[i * 2], to = spelling->ranges[i * 2 + 1];
+ 			if (to > edit->length || (focused && edit->caret >= from && edit->caret <= to)) continue;
+-			rvn_paint_spelling(painter, area.x - edit->scroll + rvn_te_offset_to_x(edit, font, size, from),
+-				area.x - edit->scroll + rvn_te_offset_to_x(edit, font, size, to), text_y + metrics.line_height, wave);
++			{
++				float spans[8];
++				int count = rvn_text_spans(font, size, edit->text, edit->length, from, to, spans, 4), k;
++				for (k = 0; k < count; k++) {
++					rvn_paint_spelling(painter, area.x - edit->scroll + spans[k * 2], area.x - edit->scroll + spans[k * 2 + 1],
++						text_y + metrics.line_height, wave);
++				}
++			}
+ 		}
+ 	}
+ 	if (composition) {

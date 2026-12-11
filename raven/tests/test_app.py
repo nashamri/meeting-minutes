@@ -1,0 +1,320 @@
+"""Drives the real app without a screen: clicks and types into its widgets, then
+checks the model and the files. Run with tests/run.sh (a throwaway HOME)."""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import raven as r
+
+import app as appmodule
+import main
+from typst_io import read_meeting
+
+failures: list[str] = []
+
+
+def check(name: str, condition, detail="") -> None:
+    print(("ok    " if condition else "FAIL  ") + name + ("" if condition else f"   {detail!r}"))
+    if not condition:
+        failures.append(name)
+
+
+def frames(count=4) -> None:
+    for _ in range(count):
+        r.Rdraw_frame()
+
+
+def until(condition, seconds=40.0) -> bool:
+    end = time.time() + seconds
+    while time.time() < end:
+        frames(1)
+        if condition():
+            frames()
+            return True
+        time.sleep(0.005)
+    return False
+
+
+def find(name: str) -> int:
+    widget = r.Rwidget_find(app.window, name)
+    for dialog in reversed(app.dialogs):
+        if widget != r.R_INVALID_ID:
+            break
+        widget = r.Rwidget_find(dialog, name)
+    return widget
+
+
+def click(name: str) -> None:
+    widget = find(name)
+    if widget == r.R_INVALID_ID:
+        check(f"widget {name} exists", False)
+        return
+    r.Rwidget_scroll_into_view(widget)
+    frames(30)
+    x, y, w, h = r.Rwidget_get_rect(widget)
+    r.Rwindow_inject_mouse_move(app.window, x + w / 2, y + h / 2)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, True)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, False)
+    frames()
+
+
+def key(code, modifiers=0) -> None:
+    r.Rwindow_inject_key(app.window, code, True, modifiers)
+    r.Rwindow_inject_key(app.window, code, False, 0)
+    frames()
+
+
+def type_into(name: str, text: str) -> None:
+    widget = find(name)
+    r.Rwidget_focus(widget)
+    frames()
+    r.Rwindow_inject_text(app.window, text)
+    frames()
+
+
+app = appmodule.App()
+app.start()
+r.Rset_animations_enabled(False)
+frames()
+meeting = app.meeting
+
+# --- front matter
+check("starts clean", not app.is_dirty())
+r.Rcombo_box_set_text(find("committee"), "لجنة الاختبار")
+meeting.name = "لجنة الاختبار"
+type_into("number", "7")
+type_into("year", "1448هـ")
+type_into("time", "13:30")
+check("number becomes a word", meeting.number == "السابعة", meeting.number)
+check("time becomes a phrase", meeting.time == "الواحدة والنصف ظهراً", meeting.time)
+check("typing makes it dirty", app.is_dirty())
+click("add-member")
+type_into("member-0", "د. سارة")
+check("member typed", [m.name for m in meeting.members] == ["د. سارة"], meeting.members)
+
+# --- topics
+click("tab-1")
+click("add-article")
+type_into("title-0", "الموضوع الأول")
+type_into("body-0", "السطر الأول")
+key(r.R_KEY_ENTER)
+type_into("body-0", "السطر الثاني")
+article = meeting.articles[0]
+check("title typed", article.title == "الموضوع الأول", article.title)
+check("body typed", article.body == "السطر الأول\nالسطر الثاني", article.body)
+
+editor = find("body-0")
+r.Rtext_editor_select(editor, 0, 0, 0, len("السطر".encode()))
+click("bold-0")
+check("bold wraps the selection", article.body.startswith("*السطر* الأول"), article.body)
+r.Rtext_editor_select(editor, 0, 0, 1, 3)
+click("list-0")
+check("list prefixes both lines", article.body.split("\n") == ["- *السطر* الأول", "- السطر الثاني"], article.body)
+r.Rtext_editor_set_cursor(editor, 1, len("- السطر الثاني".encode()))
+click("link-0")
+r.Rwindow_inject_text(app.window, "example.org")
+frames()
+check("link: the caret waits after https://", '#link("https://example.org")[النص]' in article.body, article.body)
+
+# --- a table
+click("add-table-0")
+type_into("cell-0", "خلية")
+click("table-save")
+check("table added to the body", "#table(" in article.body and "[خلية]" in article.body, article.body)
+shown = r.Rtext_editor_get_text(find("body-0"))
+check("the editor shows a marker instead", "⟦جدول 1⟧" in shown and "#table" not in shown, shown)
+r.Rtext_editor_set_cursor(find("body-0"), 0, 0)
+type_into("body-0", "مقدمة ")
+check("editing keeps the table", article.body.startswith("مقدمة ") and "[خلية]" in article.body, article.body)
+
+# --- order
+click("add-article")
+type_into("title-1", "الموضوع الثاني")
+r.Rwidget_focus(find("title-1"))
+frames()
+key(r.R_KEY_UP, r.R_MOD_CTRL)
+check("Ctrl+Up moves the focused topic", [a.title for a in meeting.articles] == ["الموضوع الثاني", "الموضوع الأول"],
+      [a.title for a in meeting.articles])
+app.move_article(meeting.articles[0], 1)
+frames()
+
+def drag(from_article, to_article):
+    for article in (from_article, to_article):
+        app.toggle_article(article, False)
+    frames(30)
+    r.Rwidget_scroll_into_view(app.rows[id(from_article)]["card"])
+    frames(30)
+    x, y, w, h = r.Rwidget_get_rect(app.rows[id(from_article)]["card"])
+    tx, ty, tw, th = r.Rwidget_get_rect(app.rows[id(to_article)]["card"])
+    handle_x, handle_y = x + w - 22, y + h / 2  # the handle is at the right edge
+    r.Rwindow_inject_mouse_move(app.window, handle_x, handle_y)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, True)
+    frames()
+    for step in range(1, 11):
+        r.Rwindow_inject_mouse_move(app.window, handle_x - 100 * step / 10, handle_y + (ty + th / 2 - handle_y) * step / 10)
+        frames(1)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, False)
+    frames(30)
+
+
+first, second = meeting.articles
+drag(second, first)
+check("dragging a topic reorders", meeting.articles == [second, first], [a.title for a in meeting.articles])
+drag(second, first)
+check("and drags back", meeting.articles == [first, second], [a.title for a in meeting.articles])
+
+# --- save, read back
+key(r.R_KEY_S, r.R_MOD_CTRL)
+folder = main.load_meetings_root() / "لجنة الاختبار" / "1448هـ" / "07" / "المحضر"
+check("Ctrl+S wrote the meeting", (folder / "main.typ").is_file(), folder)
+check("saved means clean", not app.is_dirty())
+loaded = read_meeting(folder)
+check("members read back", loaded.members == meeting.members, loaded.members)
+check("topics read back", [(a.title, a.body.strip()) for a in loaded.articles] == [(a.title, a.body.strip()) for a in meeting.articles],
+      loaded.articles)
+
+# --- export
+app.compile()
+check("export makes a PDF and pages", until(lambda: app.has_pdf() and app.pages), app.history[-3:])
+
+# --- spell check
+meeting.articles[1].body = "هذا نص فيه كلمةة خاطئة"
+app.build_articles()
+app.check_all()
+check("spell check of all topics ends", until(lambda: app.spell_all_status is not None, 90), app.history[-3:])
+check("it finds the wrong word", app.check_status[id(meeting.articles[1])] == 1, app.check_status)
+import spell_check
+
+check("a hamza left out is noticed", [i.word for i in spell_check.check_text("ذهب الى القسم")] == ["الى"],
+      spell_check.check_text("ذهب الى القسم"))
+check("vowel marks and attached particles are accepted", not spell_check.check_text("وَبِمُقترحاتهم سنناقشها"),
+      spell_check.check_text("وَبِمُقترحاتهم سنناقشها"))
+check("the right word is suggested", "إلى" in spell_check.get_suggestions("الى"), spell_check.get_suggestions("الى"))
+app.spell_check(meeting.articles[1])
+check("the dialog lists it", until(lambda: find("suggest-0") != r.R_INVALID_ID))
+click("suggest-0")
+until(lambda: r.Rwidget_find(app.dialogs[-1], "suggestion-0") != r.R_INVALID_ID, 60)
+old_body = meeting.articles[1].body
+click("suggestion-0")
+check("a suggestion replaces the word", meeting.articles[1].body != old_body and "كلمةة" not in meeting.articles[1].body,
+      meeting.articles[1].body)
+app.close_dialog(app.dialogs[-1])
+frames(30)
+
+# --- search, palette
+app.open_search()
+type_into("search-field", "السطر")
+key(r.R_KEY_ENTER)
+check("search in this meeting", until(lambda: find("hit-0") != r.R_INVALID_ID, 5))
+click("scope-1")
+check("search in all meetings", until(lambda: find("hit-0") != r.R_INVALID_ID, 20))
+key(r.R_KEY_ESCAPE)
+frames(30)
+key(r.R_KEY_P, r.R_MOD_CTRL | r.R_MOD_SHIFT)
+check("Ctrl+Shift+P opens the palette", find("picker-search") != r.R_INVALID_ID)
+type_into("picker-search", "الاعتماد")
+key(r.R_KEY_ENTER)
+frames(30)
+check("the palette runs a command", app.active_tab == appmodule.END, app.active_tab)
+
+# --- templates and a new meeting
+app.save_meeting_template()
+frames()
+click("template-save")
+check("meeting template saved", len(main.load_meeting_templates()) == 1)
+app.new_meeting()
+frames()
+click("new-blank")
+check("new meeting is empty and clean", not meeting.articles and not meeting.name and not app.is_dirty(), meeting)
+app.apply_meeting_template(main.load_meeting_templates()[0])
+frames()
+check("template restores members", [m.name for m in meeting.members] == ["د. سارة"] and meeting.name == "لجنة الاختبار", meeting)
+
+# --- saving over another meeting asks first
+meeting.number_num = "7"
+before = (folder / "main.typ").read_bytes()
+app.save()
+frames()
+check("same number: asks before replacing", app.dialogs and (folder / "main.typ").read_bytes() == before)
+click("confirm-ok")
+check("after confirming, replaced", (folder / "main.typ").read_bytes() != before)
+
+# --- closing with unsaved work
+meeting.invitees = "ضيف"
+check("closing with changes is held back", app._on_close(app.window, None) == 0)
+frames()
+
+# --- two topics that are equal are still two topics
+app.reset_blank()
+app.add_article()
+app.add_article()
+frames()
+one, two = meeting.articles
+check("equal topics have their own fields", find("title-0") != r.R_INVALID_ID and find("title-1") != r.R_INVALID_ID)
+app.remove_article(two)
+frames()
+check("deleting the second of two equal topics keeps the first", len(meeting.articles) == 1 and meeting.articles[0] is one)
+
+# --- underlines while typing, and the menu of a right click
+def right_click_before_caret(name):
+    """Right click on the word just typed: it is to the right of the caret in Arabic."""
+    r.Rwidget_scroll_into_view(find(name))
+    frames(30)
+    shown, x, y, _w, h = r.Rwindow_get_text_input_rect(app.window)
+    r.Rwindow_inject_mouse_move(app.window, x + 12, y + h / 2)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_RIGHT, True)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_RIGHT, False)
+    frames()
+
+
+def menu_item(name):
+    return r.Rtest_find(app.window, name)
+
+
+def choose(name):
+    r.Rtest_click(menu_item(name))
+    frames()
+
+
+# (the question asked when closing is still open)
+for card in list(app.dialogs):
+    app.close_dialog(card)
+frames(30)
+app.reset_blank()
+app.switch_tab(appmodule.ARTICLES)
+app.add_article()
+frames(30)
+topic = meeting.articles[0]
+for field, value in (("body-0", lambda: topic.body), ("title-0", lambda: topic.title)):
+    type_into(field, "ذهب، الى")
+    right_click_before_caret(field)
+    check(f"{field}: right click on a mistake offers corrections", menu_item("spelling.0") != r.R_INVALID_ID)
+    if menu_item("spelling.0") != r.R_INVALID_ID:
+        choose("spelling.0")
+        check(f"{field}: choosing one corrects the text", value() == "ذهب، إلى", value())
+
+r.Rtext_editor_set_text(find("body-0"), "")
+type_into("body-0", "القسم، ")
+right_click_before_caret("body-0")
+check("a correct word before an Arabic comma is not flagged", menu_item("spelling.ignore") == r.R_INVALID_ID)
+
+r.Rtext_editor_set_text(find("body-0"), "")
+type_into("body-0", "الشمرريي")
+right_click_before_caret("body-0")
+check("an unknown name is flagged", menu_item("spelling.learn") != r.R_INVALID_ID)
+if menu_item("spelling.learn") != r.R_INVALID_ID:
+    choose("spelling.learn")
+    check("adding it from the menu writes the personal dictionary", "الشمرريي" in main.load_personal_dict(), main.load_personal_dict())
+    right_click_before_caret("body-0")
+    check("and it is no longer flagged", menu_item("spelling.learn") == r.R_INVALID_ID)
+
+errors = [m for _t, m, k in app.history if "Error" in m]
+check("no handler raised", not errors, errors)
+r.Rshutdown()
+print(f"{len(failures)} failure(s)")
+sys.exit(1 if failures else 0)

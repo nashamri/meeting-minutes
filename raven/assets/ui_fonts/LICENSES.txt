@@ -1,0 +1,8 @@
+IBMPlexSansArabic-*.ttf
+  Copyright IBM Corp. with Reserved Font Name "Plex".
+  SIL Open Font License 1.1: https://openfontlicense.org
+
+DejaVuSans.ttf
+  Copyright Bitstream, Inc. (Bitstream Vera), DejaVu changes in the public domain,
+  Arev glyphs copyright Tavmjong Bah. Free to use and redistribute:
+  https://dejavu-fonts.github.io/License.html

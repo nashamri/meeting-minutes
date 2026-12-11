@@ -1,0 +1,673 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1a443842..c2b58e70 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -41,6 +41,7 @@ option(RAVEN_BACKEND_VULKAN "Compile the Vulkan backend" ON)
+ option(RAVEN_BACKEND_METAL "Compile the Metal backend (macOS, iOS)" ${APPLE})
+ option(RAVEN_WITH_STB_IMAGE "Decode PNG / JPEG / BMP / TGA textures with stb_image" ON)
+ option(RAVEN_WITH_SVG "Draw SVG images (icons) with nanosvg" ON)
++option(RAVEN_WITH_HARFBUZZ "Shape right-to-left text with HarfBuzz (ligatures, vowel marks); needs its development package" OFF)
+ option(RAVEN_FETCH_VULKAN_HEADERS "Download the Vulkan headers when no Vulkan SDK is found" ON)
+ option(RAVEN_REBUILD_SHADERS "Recompile the GLSL shaders (needs glslangValidator or glslc)" OFF)
+ option(RAVEN_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+@@ -672,6 +673,15 @@ if(APPLE)
+ 	list(REMOVE_DUPLICATES RAVEN_APPLE_LIBRARIES)
+ 	set(RAVEN_LIBRARIES ${RAVEN_APPLE_LIBRARIES})
+ endif()
++if(RAVEN_WITH_HARFBUZZ)
++	find_package(PkgConfig REQUIRED)
++	pkg_check_modules(RAVEN_HB REQUIRED harfbuzz)
++	target_sources(raven PRIVATE src/render/shape.c src/render/shape.h)
++	target_include_directories(raven PRIVATE ${RAVEN_HB_INCLUDE_DIRS})
++	target_compile_definitions(raven PRIVATE RAVEN_HARFBUZZ)
++	# full paths: what links with a static Raven needs no pkg-config
++	list(APPEND RAVEN_LIBRARIES ${RAVEN_HB_LINK_LIBRARIES})
++endif()
+ target_link_libraries(raven PRIVATE ${RAVEN_LIBRARIES})
+ set_target_properties(raven PROPERTIES
+ 	C_STANDARD 11
+diff --git a/src/render/bidi.c b/src/render/bidi.c
+index 2a86ae31..bab681fd 100644
+--- a/src/render/bidi.c
++++ b/src/render/bidi.c
+@@ -462,3 +462,19 @@ int rvn_bidi_order(const char* text, int length, rvn_bidi_char_t* chars, int* vi
+ 	rvn_free(classes);
+ 	return n;
+ }
++
++void rvn_bidi_line_levels(const uint32_t* text, int count, int rtl, uint8_t* levels) {
++	uint32_t* cp = (uint32_t*)rvn_alloc(((size_t)count + 1) * sizeof(uint32_t));
++	uint8_t* kept = (uint8_t*)rvn_alloc((size_t)count + 1);
++	rvn_bidi_class_t* classes = (rvn_bidi_class_t*)rvn_alloc(((size_t)count + 1) * sizeof(rvn_bidi_class_t));
++	int i, n = 0, k = 0;
++	for (i = 0; i < count; i++) if (!rvn_bidi_is_format(text[i])) cp[n++] = text[i];
++	rvn_bidi_levels(cp, n, rtl, kept, classes);
++	for (i = 0; i < count; i++) {
++		if (rvn_bidi_is_format(text[i])) levels[i] = i ? levels[i - 1] : (uint8_t)rtl;
++		else levels[i] = kept[k++];
++	}
++	rvn_free(cp);
++	rvn_free(kept);
++	rvn_free(classes);
++}
+diff --git a/src/render/bidi.h b/src/render/bidi.h
+index 5f4843a3..dcd8174d 100644
+--- a/src/render/bidi.h
++++ b/src/render/bidi.h
+@@ -19,6 +19,8 @@ char* rvn_bidi_visual(const char* text, int length, int* out_length);
+  * @return The previous one.
+  */
+ int rvn_bidi_neutral_set(int rtl);
++/** The embedding level of every character of a line (formatting characters take the one before). */
++void rvn_bidi_line_levels(const uint32_t* text, int count, int rtl, uint8_t* levels);
+ /** R_TRUE while a right-to-left text widget is worked on: its lines are held by their right end. */
+ int rvn_bidi_neutral(void);
+ 
+diff --git a/src/render/font.c b/src/render/font.c
+index 9c27a78b..21688580 100644
+--- a/src/render/font.c
++++ b/src/render/font.c
+@@ -6,6 +6,9 @@
+ 
+ #include "font.h"
+ #include "bidi.h"
++#if defined(RAVEN_HARFBUZZ)
++#include "shape.h"
++#endif
+ #include "renderer.h"
+ #include "../core/context.h"
+ #include "../core/lfmap.h"
+@@ -652,6 +655,61 @@ static int rvn_text_length(const char* text, int length) {
+ 	return length < 0 ? (int)strlen(text) : length;
+ }
+ 
++#if defined(RAVEN_HARFBUZZ)
++/* A right-to-left or mixed line, shaped. */
++typedef struct rvn_line_t {
++	rvn_shape_char_t* chars;
++	rvn_shape_glyph_t* glyphs;
++	int char_count, glyph_count;
++	/* of all its glyphs, as a fraction of the em */
++	float width;
++} rvn_line_t;
++
++static void rvn_line_shape(rvn_font_t* font, const char* text, int length, rvn_line_t* line) {
++	const char* cursor = text;
++	const char* end = text + length;
++	rvn_ttf_t* prepared = NULL;
++	int i, n = 0;
++
++	line->chars = (rvn_shape_char_t*)rvn_alloc(((size_t)length + 1) * sizeof(rvn_shape_char_t));
++	while (cursor < end) {
++		const char* start = cursor;
++		uint32_t codepoint = rvn_utf8_decode(&cursor, end);
++		rvn_cmap_entry_t entry = rvn_cmap_get(font, codepoint);
++		rvn_shape_char_t* c = &line->chars[n];
++		c->codepoint = codepoint;
++		c->start = (int)(start - text);
++		c->end = (int)(cursor - text);
++		c->font = entry.font;
++		/* spaces, marks and joiners stay with the font before them when it has them: a run is not cut */
++		if (n > 0 && c->font != line->chars[n - 1].font && codepoint >= 32 &&
++			rvn_ttf_glyph_index(line->chars[n - 1].ttf, codepoint) != 0 &&
++			(codepoint == ' ' || (codepoint >= 0x0300 && codepoint < 0x0370) || (codepoint >= 0x064B && codepoint <= 0x065F) ||
++			 codepoint == 0x0670 || codepoint == 0x200C || codepoint == 0x200D)) {
++			c->font = line->chars[n - 1].font;
++		}
++		c->ttf = ((rvn_font_t*)c->font)->ttf;
++		n++;
++	}
++	rvn_mutex_lock(&g_fonts.mutex);
++	for (i = 0; i < n; i++) {
++		if (line->chars[i].ttf == prepared) continue;
++		prepared = line->chars[i].ttf;
++		rvn_shape_prepare(prepared);
++	}
++	rvn_mutex_unlock(&g_fonts.mutex);
++	line->char_count = n;
++	line->glyphs = rvn_shape_line(line->chars, n, rvn_bidi_paragraph_rtl(text, length), rvn_cmap_get(font, '\t').advance, &line->glyph_count);
++	line->width = 0.0f;
++	for (i = 0; i < line->glyph_count; i++) line->width += line->glyphs[i].advance;
++}
++
++static void rvn_line_free(rvn_line_t* line) {
++	rvn_free(line->chars);
++	rvn_free(line->glyphs);
++}
++#endif
++
+ float rvn_text_width(rvn_font_t* font, float size, const char* text, int length) {
+ 	const char* cursor = text;
+ 	const char* end;
+@@ -663,6 +721,15 @@ float rvn_text_width(rvn_font_t* font, float size, const char* text, int length)
+ 	if (!font) return 0.0f;
+ 	length = rvn_text_length(text, length);
+ 	/* right-to-left text is measured as it is drawn (Arabic ligatures change the width) */
++#if defined(RAVEN_HARFBUZZ)
++	if (rvn_bidi_needed(text, length)) {
++		rvn_line_t line;
++		rvn_line_shape(font, text, length, &line);
++		width = line.width;
++		rvn_line_free(&line);
++		return width * size * rvn_a11y_text_scale();
++	}
++#endif
+ 	if (rvn_bidi_needed(text, length)) {
+ 		visual = rvn_bidi_visual(text, length, &visual_length);
+ 		cursor = text = visual;
+@@ -707,6 +774,64 @@ typedef struct rvn_text_box_t {
+ 	float x0, x1;
+ } rvn_text_box_t;
+ 
++#if defined(RAVEN_HARFBUZZ)
++/* The boxes of the characters of a line, in the order of the text (rvn_free). */
++static rvn_text_box_t* rvn_text_boxes(rvn_font_t* font, float size, const char* text, int length, int* count) {
++	rvn_line_t line;
++	rvn_text_box_t* boxes;
++	float *left, *right, pen = 0.0f;
++	int i, j, k, n;
++
++	size *= rvn_a11y_text_scale();
++	rvn_line_shape(font, text, length, &line);
++	n = line.char_count;
++	boxes = (rvn_text_box_t*)rvn_alloc(((size_t)n + 1) * sizeof(rvn_text_box_t));
++	left = (float*)rvn_alloc(((size_t)n + 1) * sizeof(float));
++	right = (float*)rvn_alloc(((size_t)n + 1) * sizeof(float));
++	for (i = 0; i < n; i++) left[i] = right[i] = -1.0f;
++	/* what the glyphs of each cluster cover */
++	for (i = 0; i < line.glyph_count; i++) {
++		int c = line.glyphs[i].cluster;
++		if (left[c] < 0.0f) left[c] = pen;
++		pen += line.glyphs[i].advance * size;
++		right[c] = pen;
++	}
++	for (i = 0; i < n; i = j) {
++		int letters = 0, seen = 0, rtl = line.chars[i].level & 1;
++		float x0 = left[i], x1 = right[i], share;
++		/* the characters of this cluster: up to the next one that has glyphs */
++		for (j = i + 1; j < n && left[j] < 0.0f; j++) {}
++		if (x0 < 0.0f) x0 = x1 = 0.0f;
++		for (k = i; k < j; k++) letters += !line.chars[k].mark;
++		share = letters ? (x1 - x0) / (float)letters : 0.0f;
++		/* a ligature is shared by its letters; marks take no room, where their letter ends */
++		for (k = i; k < j; k++) {
++			rvn_text_box_t* box = &boxes[k];
++			box->start = line.chars[k].start;
++			box->end = line.chars[k].end;
++			box->rtl = line.chars[k].level & 1;
++			if (line.chars[k].mark && (k > 0 || letters)) {
++				if (k > 0) box->x0 = box->x1 = boxes[k - 1].rtl ? boxes[k - 1].x0 : boxes[k - 1].x1;
++				else box->x0 = box->x1 = rtl ? x1 : x0;
++				continue;
++			}
++			if (!letters) {
++				box->x0 = x0;
++				box->x1 = x1;
++				continue;
++			}
++			box->x0 = rtl ? x1 - share * (float)(seen + 1) : x0 + share * (float)seen;
++			box->x1 = box->x0 + share;
++			seen++;
++		}
++	}
++	rvn_free(left);
++	rvn_free(right);
++	rvn_line_free(&line);
++	*count = n;
++	return boxes;
++}
++#else
+ /* The boxes of the characters of a line, in the order of the text (rvn_free). */
+ static rvn_text_box_t* rvn_text_boxes(rvn_font_t* font, float size, const char* text, int length, int* count) {
+ 	rvn_bidi_char_t* chars = (rvn_bidi_char_t*)rvn_alloc(((size_t)length + 1) * sizeof(rvn_bidi_char_t));
+@@ -751,6 +876,7 @@ static rvn_text_box_t* rvn_text_boxes(rvn_font_t* font, float size, const char*
+ 	*count = n;
+ 	return boxes;
+ }
++#endif
+ 
+ float rvn_text_caret_x(rvn_font_t* font, float size, const char* text, int length, int offset) {
+ 	rvn_text_box_t* boxes;
+@@ -897,6 +1023,63 @@ done:
+  *  Drawing
+  * ------------------------------------------------------------------------- */
+ 
++/* Adds the quads of one glyph of `face`, drawn in the style of `font`, its pen at (gx, baseline). */
++static void rvn_text_glyph(rvn_drawlist_t* list, rvn_font_t* font, rvn_font_t* face, int index, float gx, float baseline,
++	float size_px, uint32_t size_q, rvn_color_t color, rvn_box_t clip) {
++	const float inv_atlas = 1.0f / (float)RVN_ATLAS_SIZE;
++	int layer_glyphs[16];
++	uint32_t layer_colors[16];
++	int layers = 0, layer;
++	/* a color glyph (emoji): its layers, each an outline in its own color */
++	if (rvn_ttf_has_color(face->ttf)) {
++		layers = rvn_ttf_color_layers(face->ttf, index, layer_glyphs, layer_colors, 16);
++	}
++	if (!layers) {
++		layer_glyphs[0] = index;
++		layer_colors[0] = 0;
++		layers = 1;
++	}
++	/* cheap horizontal rejection before touching the cache */
++	if (gx + size_px * 2.0f >= clip.x0) for (layer = 0; layer < layers; layer++) {
++		rvn_glyph_t glyph;
++		rvn_color_t layer_color = color;
++		if (layer_colors[layer]) {
++			/* the color of the layer, with the opacity of the text */
++			uint32_t alpha = ((layer_colors[layer] >> 24) * (color >> 24) + 127u) / 255u;
++			layer_color = (layer_colors[layer] & 0x00FFFFFFu) | (alpha << 24);
++		}
++		rvn_glyph_get(face, layer_glyphs[layer], size_q, font->style, &glyph);
++		if (glyph.w > 0) {
++			float x0 = gx + (float)glyph.offset_x;
++			float y0 = baseline + (float)glyph.offset_y;
++			float x1 = x0 + (float)glyph.w;
++			float y1 = y0 + (float)glyph.h;
++			if (x1 > clip.x0 && x0 < clip.x1 && y1 > clip.y0 && y0 < clip.y1) {
++				RDrawInstance* instance = rvn_drawlist_add(list,
++					rvn_handle_make(RVN_HANDLE_ATLAS_PAGE, 0, glyph.page));
++				instance->rect[0] = x0;
++				instance->rect[1] = y0;
++				instance->rect[2] = x1;
++				instance->rect[3] = y1;
++				instance->uv[0] = (float)glyph.x * inv_atlas;
++				instance->uv[1] = (float)glyph.y * inv_atlas;
++				instance->uv[2] = (float)(glyph.x + glyph.w) * inv_atlas;
++				instance->uv[3] = (float)(glyph.y + glyph.h) * inv_atlas;
++				instance->clip[0] = clip.x0;
++				instance->clip[1] = clip.y0;
++				instance->clip[2] = clip.x1;
++				instance->clip[3] = clip.y1;
++				instance->radii[0] = instance->radii[1] = instance->radii[2] = instance->radii[3] = 0.0f;
++				/* (a picture in color keeps its colors, with the opacity of the text) */
++				instance->color = g_fonts.pages[glyph.page].color ? (0x00FFFFFFu | (color & 0xFF000000u)) : layer_color;
++				instance->border_color = 0;
++				instance->border_width = 0.0f;
++				instance->flags = R_PRIM_GLYPH | R_INSTANCE_TEXTURED;
++			}
++		}
++	}
++}
++
+ void rvn_text_draw(rvn_drawlist_t* list, rvn_font_t* font, float size_px, float x, float y,
+ 	const char* text, int length, rvn_color_t color, rvn_box_t clip) {
+ 
+@@ -906,15 +1089,18 @@ void rvn_text_draw(rvn_drawlist_t* list, rvn_font_t* font, float size_px, float
+ 	float pen, baseline, line_height;
+ 	/* the right end of a line held by it, 0 otherwise */
+ 	float right = 0.0f;
+-	const float inv_atlas = 1.0f / (float)RVN_ATLAS_SIZE;
+ 	char* visual = NULL;
++	int shape = R_FALSE;
+ 
+ 	if (!font || !text || (color >> 24) == 0) return;
+ 	size_px *= rvn_a11y_text_scale();
+ 	length = rvn_text_length(text, length);
+ 	if (length == 0 || size_px < 1.0f) return;
+ 	/* right to left: drawn in visual order, Arabic joined (render/bidi.c) */
+-	if (rvn_bidi_needed(text, length)) {
++#if defined(RAVEN_HARFBUZZ)
++	shape = rvn_bidi_needed(text, length);
++#endif
++	if (!shape && rvn_bidi_needed(text, length)) {
+ 		int visual_length;
+ 		visual = rvn_bidi_visual(text, length, &visual_length);
+ 		cursor = text = visual;
+@@ -932,6 +1118,28 @@ void rvn_text_draw(rvn_drawlist_t* list, rvn_font_t* font, float size_px, float
+ 	if (size_q > 0xFFFFu) size_q = 0xFFFFu;
+ 	if (size_q < 4) size_q = 4;
+ 
++#if defined(RAVEN_HARFBUZZ)
++	if (shape) {
++		rvn_line_t line;
++		int i;
++		rvn_line_shape(font, text, length, &line);
++		pen = x;
++		baseline = floorf(y + (font->ascent + font->line_gap * 0.5f) * size_px + 0.5f);
++		if (rvn_bidi_neutral()) right = floorf(x + line.width * size_px + 0.5f);
++		for (i = 0; i < line.glyph_count; i++) {
++			const rvn_shape_glyph_t* g = &line.glyphs[i];
++			float at = pen + g->x_offset * size_px;
++			if (g->glyph >= 0) {
++				rvn_text_glyph(list, font, (rvn_font_t*)g->font, g->glyph,
++					right != 0.0f ? right - floorf(right - at + 0.5f) : floorf(at + 0.5f),
++					baseline - floorf(g->y_offset * size_px + 0.5f), size_px, size_q, color, clip);
++			}
++			pen += g->advance * size_px;
++		}
++		rvn_line_free(&line);
++		return;
++	}
++#endif
+ 	end = text + length;
+ 	pen = x;
+ 	/*
+@@ -954,58 +1162,8 @@ void rvn_text_draw(rvn_drawlist_t* list, rvn_font_t* font, float size_px, float
+ 
+ 		if (entry.glyph >= 0 && codepoint != ' ') {
+ 			float gx = right != 0.0f ? right - floorf(right - pen + 0.5f) : floorf(pen + 0.5f);
+-			int layer_glyphs[16];
+-			uint32_t layer_colors[16];
+-			int layers = 0, layer;
+ 			if (gx > clip.x1) break;
+-			/* a color glyph (emoji): its layers, each an outline in its own color */
+-			if (rvn_ttf_has_color(entry.font->ttf)) {
+-				layers = rvn_ttf_color_layers(entry.font->ttf, entry.glyph, layer_glyphs, layer_colors, 16);
+-			}
+-			if (!layers) {
+-				layer_glyphs[0] = entry.glyph;
+-				layer_colors[0] = 0;
+-				layers = 1;
+-			}
+-			/* cheap horizontal rejection before touching the cache */
+-			if (gx + size_px * 2.0f >= clip.x0) for (layer = 0; layer < layers; layer++) {
+-				rvn_glyph_t glyph;
+-				rvn_color_t layer_color = color;
+-				if (layer_colors[layer]) {
+-					/* the color of the layer, with the opacity of the text */
+-					uint32_t alpha = ((layer_colors[layer] >> 24) * (color >> 24) + 127u) / 255u;
+-					layer_color = (layer_colors[layer] & 0x00FFFFFFu) | (alpha << 24);
+-				}
+-				rvn_glyph_get(entry.font, layer_glyphs[layer], size_q, font->style, &glyph);
+-				if (glyph.w > 0) {
+-					float x0 = gx + (float)glyph.offset_x;
+-					float y0 = baseline + (float)glyph.offset_y;
+-					float x1 = x0 + (float)glyph.w;
+-					float y1 = y0 + (float)glyph.h;
+-					if (x1 > clip.x0 && x0 < clip.x1 && y1 > clip.y0 && y0 < clip.y1) {
+-						RDrawInstance* instance = rvn_drawlist_add(list,
+-							rvn_handle_make(RVN_HANDLE_ATLAS_PAGE, 0, glyph.page));
+-						instance->rect[0] = x0;
+-						instance->rect[1] = y0;
+-						instance->rect[2] = x1;
+-						instance->rect[3] = y1;
+-						instance->uv[0] = (float)glyph.x * inv_atlas;
+-						instance->uv[1] = (float)glyph.y * inv_atlas;
+-						instance->uv[2] = (float)(glyph.x + glyph.w) * inv_atlas;
+-						instance->uv[3] = (float)(glyph.y + glyph.h) * inv_atlas;
+-						instance->clip[0] = clip.x0;
+-						instance->clip[1] = clip.y0;
+-						instance->clip[2] = clip.x1;
+-						instance->clip[3] = clip.y1;
+-						instance->radii[0] = instance->radii[1] = instance->radii[2] = instance->radii[3] = 0.0f;
+-						/* (a picture in color keeps its colors, with the opacity of the text) */
+-						instance->color = g_fonts.pages[glyph.page].color ? (0x00FFFFFFu | (color & 0xFF000000u)) : layer_color;
+-						instance->border_color = 0;
+-						instance->border_width = 0.0f;
+-						instance->flags = R_PRIM_GLYPH | R_INSTANCE_TEXTURED;
+-					}
+-				}
+-			}
++			rvn_text_glyph(list, font, entry.font, entry.glyph, gx, baseline, size_px, size_q, color, clip);
+ 		}
+ 		pen += advance;
+ 	}
+diff --git a/src/render/font.h b/src/render/font.h
+index 8f06c674..d44ac4de 100644
+--- a/src/render/font.h
++++ b/src/render/font.h
+@@ -115,6 +115,10 @@ rvn_ttf_t* rvn_ttf_open_face(const uint8_t* data, size_t size, int face);
+ /** The number in its collection of the font whose PostScript name is `name`: -1 when none is. */
+ int   rvn_ttf_find_face(const uint8_t* data, size_t size, const char* name);
+ void  rvn_ttf_close(rvn_ttf_t* ttf);
++/** The file the font was opened from, and which font of a collection it is. */
++const uint8_t* rvn_ttf_data(rvn_ttf_t* ttf, size_t* size, int* face);
++/** Where shape.c keeps its object for this font. */
++void** rvn_ttf_shaper(rvn_ttf_t* ttf);
+ /** 0 when the font has no glyph for the code point. */
+ int   rvn_ttf_glyph_index(rvn_ttf_t* ttf, uint32_t codepoint);
+ /** Horizontal advance as a fraction of the em size. */
+diff --git a/src/render/font_raster.c b/src/render/font_raster.c
+index 49a89ce0..6df22548 100644
+--- a/src/render/font_raster.c
++++ b/src/render/font_raster.c
+@@ -63,8 +63,24 @@ struct rvn_ttf_t {
+ 	int outlines;
+ 	/* color bitmaps (sbix: Apple; CBLC / CBDT: Google): offsets in the data, 0 when the font has none */
+ 	uint32_t sbix, sbix_length, cblc, cblc_length, cbdt, cbdt_length;
++	int face;
++	void* shaper;
+ };
+ 
++#if defined(RAVEN_HARFBUZZ)
++void rvn_shape_release(void* shaper);
++#endif
++
++const uint8_t* rvn_ttf_data(rvn_ttf_t* ttf, size_t* size, int* face) {
++	*size = ttf->size;
++	*face = ttf->face;
++	return ttf->info.data;
++}
++
++void** rvn_ttf_shaper(rvn_ttf_t* ttf) {
++	return &ttf->shaper;
++}
++
+ static uint16_t rvn_ttf_u16(const uint8_t* p) { return (uint16_t)((p[0] << 8) | p[1]); }
+ static uint32_t rvn_ttf_u32(const uint8_t* p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
+ 
+@@ -643,6 +659,7 @@ rvn_ttf_t* rvn_ttf_open_face(const uint8_t* data, size_t size, int face) {
+ 	}
+ 	ttf = (rvn_ttf_t*)rvn_calloc(sizeof(rvn_ttf_t));
+ 	ttf->size = size;
++	ttf->face = face;
+ 	if (!rvn_ttf_check_tables(ttf, data, size, offset) || !stbtt_InitFont(&ttf->info, data, (int)offset)) {
+ 		rvn_free(ttf);
+ 		return NULL;
+@@ -672,6 +689,9 @@ rvn_ttf_t* rvn_ttf_open(const uint8_t* data, size_t size) {
+ 
+ void rvn_ttf_close(rvn_ttf_t* ttf) {
+ 	if (!ttf) return;
++#if defined(RAVEN_HARFBUZZ)
++	rvn_shape_release(ttf->shaper);
++#endif
+ 	rvn_free(ttf->glyph_state);
+ 	rvn_free(ttf);
+ }
+diff --git a/src/render/shape.c b/src/render/shape.c
+new file mode 100644
+index 00000000..9403a0ba
+--- /dev/null
++++ b/src/render/shape.c
+@@ -0,0 +1,147 @@
++/**
++ * Raven - render/shape.c
++ * A line is cut into runs of one direction, one font and one script; HarfBuzz
++ * shapes each run with the whole line as its context (so that letters join
++ * across a change of font), and the runs are put in the order of the screen
++ * (rule L2 of the Unicode bidirectional algorithm).
++ */
++
++#include "shape.h"
++#include "bidi.h"
++#include "../core/context.h"
++
++#include <hb.h>
++#include <hb-ot.h>
++
++void rvn_shape_prepare(rvn_ttf_t* ttf) {
++	void** slot = rvn_ttf_shaper(ttf);
++	const uint8_t* data;
++	size_t size = 0;
++	int face_index = 0;
++	hb_blob_t* blob;
++	hb_face_t* face;
++	hb_font_t* font;
++
++	if (*slot) return;
++	data = rvn_ttf_data(ttf, &size, &face_index);
++	blob = hb_blob_create((const char*)data, (unsigned int)size, HB_MEMORY_MODE_READONLY, NULL, NULL);
++	face = hb_face_create(blob, (unsigned int)face_index);
++	font = hb_font_create(face);
++	hb_font_make_immutable(font);
++	hb_face_destroy(face);
++	hb_blob_destroy(blob);
++	*slot = font;
++}
++
++void rvn_shape_release(void* shaper) {
++	if (shaper) hb_font_destroy((hb_font_t*)shaper);
++}
++
++typedef struct rvn_run_t {
++	int from, to;
++	uint8_t level;
++	hb_script_t script;
++} rvn_run_t;
++
++static int rvn_shape_neutral(hb_script_t script) {
++	return script == HB_SCRIPT_COMMON || script == HB_SCRIPT_INHERITED || script == HB_SCRIPT_UNKNOWN;
++}
++
++rvn_shape_glyph_t* rvn_shape_line(rvn_shape_char_t* chars, int count, int rtl, float tab, int* glyph_count) {
++	hb_unicode_funcs_t* unicode = hb_unicode_funcs_get_default();
++	uint32_t* text = (uint32_t*)rvn_alloc(((size_t)count + 1) * sizeof(uint32_t));
++	uint8_t* levels = (uint8_t*)rvn_alloc((size_t)count + 1);
++	rvn_run_t* runs = (rvn_run_t*)rvn_alloc(((size_t)count + 1) * sizeof(rvn_run_t));
++	rvn_shape_glyph_t* glyphs = NULL;
++	hb_buffer_t* buffer = hb_buffer_create();
++	int run_count = 0, n = 0, cap = 0, i, highest = 0, level;
++
++	for (i = 0; i < count; i++) {
++		hb_unicode_general_category_t category = hb_unicode_general_category(unicode, chars[i].codepoint);
++		text[i] = chars[i].codepoint;
++		chars[i].mark = category == HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK ||
++			category == HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK || category == HB_UNICODE_GENERAL_CATEGORY_FORMAT;
++	}
++	rvn_bidi_line_levels(text, count, rtl, levels);
++
++	for (i = 0; i < count; i++) {
++		hb_script_t script = hb_unicode_script(unicode, text[i]);
++		rvn_run_t* run = run_count ? &runs[run_count - 1] : NULL;
++		int control = text[i] < 32;
++		chars[i].level = levels[i];
++		if (levels[i] > highest) highest = levels[i];
++		if (run && !control && text[run->from] >= 32 && run->level == levels[i] && chars[run->from].font == chars[i].font &&
++			(rvn_shape_neutral(script) || rvn_shape_neutral(run->script) || script == run->script)) {
++			if (rvn_shape_neutral(run->script)) run->script = script;
++			run->to = i + 1;
++			continue;
++		}
++		runs[run_count].from = i;
++		runs[run_count].to = i + 1;
++		runs[run_count].level = levels[i];
++		runs[run_count].script = script;
++		run_count++;
++	}
++
++	/* L2: from the highest level down, reverse every stretch of runs at or above it */
++	for (level = highest; level >= 1; level--) {
++		for (i = 0; i < run_count; i++) {
++			int j, from, to;
++			if (runs[i].level < level) continue;
++			for (j = i; j < run_count && runs[j].level >= level; j++) {}
++			for (from = i, to = j - 1; from < to; from++, to--) {
++				rvn_run_t swap = runs[from];
++				runs[from] = runs[to];
++				runs[to] = swap;
++			}
++			i = j;
++		}
++	}
++
++	for (i = 0; i < run_count; i++) {
++		const rvn_run_t* run = &runs[i];
++		rvn_shape_char_t* first = &chars[run->from];
++		hb_font_t* font = (hb_font_t*)*rvn_ttf_shaper(first->ttf);
++		const hb_glyph_info_t* info;
++		const hb_glyph_position_t* position;
++		unsigned int made = 1, k;
++		float em = 1.0f / (float)hb_face_get_upem(hb_font_get_face(font));
++		int control = text[run->from] < 32;
++
++		if (!control) {
++			hb_buffer_clear_contents(buffer);
++			hb_buffer_add_utf32(buffer, text, count, (unsigned int)run->from, run->to - run->from);
++			hb_buffer_set_cluster_level(buffer, HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS);
++			hb_buffer_set_direction(buffer, (run->level & 1) ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
++			hb_buffer_set_script(buffer, rvn_shape_neutral(run->script) ? HB_SCRIPT_COMMON : run->script);
++			hb_buffer_guess_segment_properties(buffer);
++			hb_shape(font, buffer, NULL, 0);
++		}
++		info = control ? NULL : hb_buffer_get_glyph_infos(buffer, &made);
++		position = control ? NULL : hb_buffer_get_glyph_positions(buffer, &made);
++		RVN_ARRAY_RESERVE(glyphs, cap, n + (int)made);
++		for (k = 0; k < made; k++) {
++			rvn_shape_glyph_t* glyph = &glyphs[n++];
++			glyph->font = first->font;
++			if (control) {
++				glyph->glyph = -1;
++				glyph->advance = text[run->from] == '\t' ? tab : 0.0f;
++				glyph->x_offset = glyph->y_offset = 0.0f;
++				glyph->cluster = run->from;
++			} else {
++				glyph->glyph = (int)info[k].codepoint;
++				glyph->advance = (float)position[k].x_advance * em;
++				glyph->x_offset = (float)position[k].x_offset * em;
++				glyph->y_offset = (float)position[k].y_offset * em;
++				glyph->cluster = (int)info[k].cluster;
++			}
++		}
++	}
++
++	hb_buffer_destroy(buffer);
++	rvn_free(text);
++	rvn_free(levels);
++	rvn_free(runs);
++	*glyph_count = n;
++	return glyphs;
++}
+diff --git a/src/render/shape.h b/src/render/shape.h
+new file mode 100644
+index 00000000..d121f70a
+--- /dev/null
++++ b/src/render/shape.h
+@@ -0,0 +1,48 @@
++/**
++ * Raven - render/shape.h
++ * Shaping of right-to-left and mixed lines with HarfBuzz (RAVEN_WITH_HARFBUZZ):
++ * joined letters, ligatures and vowel marks placed as the font says.
++ * Positions are fractions of the em size, like the advances of font.c.
++ */
++
++#ifndef RVN_SHAPE_H
++#define RVN_SHAPE_H
++
++#include "../core/base.h"
++#include "font.h"
++
++/** One character of a line, in the order of the text. */
++typedef struct rvn_shape_char_t {
++	uint32_t codepoint;
++	/** Its bytes in the text. */
++	int start, end;
++	/** The font of the fallback chain that draws it (an rvn_font_t), and its data. */
++	void* font;
++	rvn_ttf_t* ttf;
++	/** Filled by rvn_shape_line: embedding level (odd: right to left), and R_TRUE for a combining mark. */
++	uint8_t level;
++	uint8_t mark;
++} rvn_shape_char_t;
++
++/** One glyph, in the order of the screen, left to right. */
++typedef struct rvn_shape_glyph_t {
++	/** -1 for what takes room and draws nothing (a tab). */
++	int glyph;
++	void* font;
++	float advance, x_offset, y_offset;
++	/** Index of the first character it stands for. */
++	int cluster;
++} rvn_shape_glyph_t;
++
++/** Makes the HarfBuzz font of a TrueType font if it has none yet. Call under the lock of the fonts. */
++void rvn_shape_prepare(rvn_ttf_t* ttf);
++/** Releases what rvn_shape_prepare made (rvn_ttf_close). */
++void rvn_shape_release(void* shaper);
++/**
++ * @param rtl Direction of the line.
++ * @param tab Advance of a tab.
++ * @return The glyphs (rvn_free), their number in `glyph_count`.
++ */
++rvn_shape_glyph_t* rvn_shape_line(rvn_shape_char_t* chars, int count, int rtl, float tab, int* glyph_count);
++
++#endif
