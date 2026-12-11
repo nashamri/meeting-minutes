@@ -249,7 +249,7 @@ index e20f7651..b5c9035b 100644
  #include "renderer.h"
  #include "../core/context.h"
  
-@@ -749,11 +750,18 @@ void rvn_paint_image(RPainter* painter, rvn_rect_t rect, Rid texture, const floa
+@@ -749,11 +750,19 @@ void rvn_paint_image(RPainter* painter, rvn_rect_t rect, Rid texture, const floa
  void rvn_paint_text(RPainter* painter, Rid font_id, float size, float x, float y,
  	const char* text, int length, rvn_color_t color) {
  	rvn_font_t* font = rvn_font_resolve(font_id);
@@ -261,7 +261,8 @@ index e20f7651..b5c9035b 100644
 +	/* held by its right end (rvn_text_draw): its start is not rounded, its end is */
 +	if (rvn_bidi_neutral()) {
 +		float width = rvn_text_width(font, size, text, length) * painter->scale;
-+		start = floorf((painter->ox + x) * painter->scale + width + 0.5f) - width;
++		/* (the right end is often exactly half a pixel, at 1.5 times: a tie that the rounding of the width would decide differently for each text) */
++		start = floorf((painter->ox + x) * painter->scale + width + 0.5f + 0.02f) - width;
 +	}
  	rvn_text_draw(painter->list, font, size * painter->scale,
 -		floorf((painter->ox + x) * painter->scale + 0.5f),
