@@ -440,8 +440,8 @@ def main():
         description=f"{APP_DISPLAY_NAME} — {APP_TAGLINE}"
     ).parse_args()
 
-    from webapp import run_webapp
-    run_webapp()
+    from app import run_app
+    run_app()
 
 
 if __name__ == "__main__":

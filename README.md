@@ -1,51 +1,51 @@
-# Meeting Minutes
+# محاضر الاجتماعات — Raven version
 
-> Capture and summarize meeting minutes
+The meeting minutes app with a native interface drawn by
+[Raven](https://github.com/oscar-soirey/Raven) instead of a web view.
+Same settings file, same meeting folders, same Typst output as the original.
 
-## Install
-
-Download the latest release for your platform from the [Releases](https://github.com/nashamri/meeting-minutes/releases) page.
-
-| Platform | Artifact |
-| --- | --- |
-| Windows | `meeting-minutes.exe` |
-| macOS (Apple Silicon) | `meeting-minutes-arm64.dmg` |
-| macOS (Intel) | `meeting-minutes-x86_64.dmg` |
-| Linux (x86_64) | `meeting-minutes-x86_64.AppImage` |
-
-> macOS: the app is ad-hoc signed, not notarized. On first launch, right-click → Open, or run `xattr -cr "/Applications/Meeting Minutes.app"` to clear the quarantine flag.
-
-## Development
-
-Requires Python 3.14+ and [uv](https://docs.astral.sh/uv/).
-
-```bash
-git clone https://github.com/nashamri/meeting-minutes
-cd meeting-minutes
-uv sync                  # add --extra linux on Linux for PySide6
-uv run python main.py
+```sh
+./run.sh        # needs Nix; the first run builds Raven and installs the packages
+tests/run.sh    # drives the app offscreen, with a throwaway home folder
+packaging/windows/build.sh   # dist/meeting-minutes-windows.zip, built on Linux
 ```
 
-### Building a local binary
+## Files
 
-```bash
-uv pip install pyinstaller
-uv run pyinstaller meeting-minutes.spec --clean --noconfirm
-```
+| | |
+|---|---|
+| `app.py` | the interface (replaces `webapp.py`) |
+| `rvui.py` | a small layer over Raven's Python binding |
+| `logic.py` | the parts of `webapp.py` without interface code, copied verbatim |
+| `main.py` | unchanged but for the two lines that start the interface |
+| `models.py`, `typst_*.py` | unchanged |
+| `spell_check.py` | spell check with the native Hunspell library and the same Arabic dictionary |
+| `underline.py` | underlines misspelled words while typing, with that checker |
+| `shell.nix` | Linux: Raven with our patches, Python, typst |
+| `packaging/` | the Raven version (`raven.json`) and the Windows build |
+| `patches/raven-arabic.patch` | the Arabic fixes to Raven |
+| `patches/raven-harfbuzz.patch` | HarfBuzz shaping, on top of the first |
+| `patches/raven-wrap.patch` | right-to-left lines wrap at their width as drawn |
+| `patches/raven-zspell.patch` | a spell checker of the application; underlines under Arabic |
 
-### Nix
+## The Raven patches
 
-```bash
-nix run            # run the app
-nix build          # build the package into ./result
-nix develop        # enter the devshell with uv preconfigured
-```
+- Right-to-left layout: text fields and the editor are right-aligned.
+- Cursor, clicks, selection and arrow keys follow Arabic and mixed text.
+- A line without letters yet (`- `) is right to left.
+- Typing no longer shifts the letters already typed.
+- Wrapped and aligned labels measure Arabic as it is drawn.
+- Ctrl shortcuts work while the Arabic keyboard layout is active.
+- Right-to-left text is shaped by HarfBuzz: ligatures, vowel marks placed as
+  the font says, and every Arabic-script letter joined.
+- Long right-to-left lines wrap by their width as drawn, up to the edge.
 
-## Release
+## Different from the web version
 
-Tag the commit and push — GitHub Actions builds Windows/macOS/Linux artifacts and attaches them to a new GitHub release:
+- The PDF preview shows PNG pages (Raven cannot draw Typst's SVG).
+- Date and time have their own field and picker, instead of one popup.
+- Closing the window with unsaved changes asks first.
+- Spelling is checked by Hunspell alone, not CAMeL Tools: about 35 MB instead of
+  more than 1 GB, and suggestions at once.
+- Packages: a Windows zip so far; no AppImage or macOS build yet.
 
-```bash
-git tag v0.1.0
-git push --tags
-```

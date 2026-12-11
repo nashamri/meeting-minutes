@@ -1,13 +1,11 @@
 __pycache__/
-*.py[cod]
 .venv/
+dist/
+vendor/
 .uv-cache/
 build/
-dist/
 *.egg-info/
 .python-version
 result
 result-*
 .DS_Store
-/sample_meeting
-/vendor

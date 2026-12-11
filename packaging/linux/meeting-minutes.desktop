@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Meeting Minutes
-Comment=Capture and summarize meeting minutes
-Exec=meeting-minutes
-Icon=meeting-minutes
-Categories=Utility;
-Terminal=false
