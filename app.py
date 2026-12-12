@@ -1998,19 +1998,25 @@ class App:
             r.Rborder_set_effect(holder, shimmer, look)
             return holder
 
-        paper = min(700, self.window_size()[0] - 80)
-        lines = [block(paper * share, 12) for share in (0.5, 0.95, 0.9, 0.97, 0.6)]
+        # The page grows and shrinks with the window, keeping the shape of an A4 sheet like the real pages.
+        paper = max(240, self.window_size()[0] - 80)
+        unit = paper / 620
+
+        def tall(value):
+            return value * unit
+
+        lines = [block(paper * share, tall(12)) for share in (0.5, 0.95, 0.9, 0.97, 0.6)]
         sheet = ui.border(
             ui.vbox(
-                ui.hbox(block(paper * 0.22, 54), ui.spacer(), block(paper * 0.28, 54)),
-                block(paper * 0.4, 18, halign=r.R_HALIGN_CENTER),
-                ui.vbox(*[block(paper * 0.86, 16) for _ in range(3)], spacing=10),
-                block(paper * 0.86, 150),
-                ui.vbox(*lines, spacing=10),
-                spacing=26,
+                ui.hbox(block(paper * 0.22, tall(54)), ui.spacer(), block(paper * 0.28, tall(54))),
+                block(paper * 0.4, tall(18), halign=r.R_HALIGN_CENTER),
+                ui.vbox(*[block(paper * 0.86, tall(16)) for _ in range(3)], spacing=tall(10)),
+                block(paper * 0.86, tall(150)),
+                ui.vbox(*lines, spacing=tall(10)),
+                spacing=tall(26),
             ),
-            padding=26, radius=4, background=ui.color(r.R_COLOR_PANEL), outline=ui.color(r.R_COLOR_SEPARATOR),
-            width=paper, name="export-skeleton", halign=r.R_HALIGN_CENTER,
+            padding=tall(26), radius=4, background=ui.color(r.R_COLOR_PANEL), outline=ui.color(r.R_COLOR_SEPARATOR),
+            width=paper, height=paper * 1.414, name="export-skeleton", halign=r.R_HALIGN_CENTER,
         )
         return [self.muted("جارٍ إنشاء الملف…", halign=r.R_HALIGN_CENTER), sheet]
 
