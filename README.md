@@ -31,6 +31,7 @@ packaging/linux/build.sh     # dist/meeting-minutes-x86_64.AppImage, built on Li
 | `patches/raven-zspell.patch` | a spell checker of the application; underlines under Arabic |
 | `patches/raven-datepick.patch` | choosing the day the date picker already shows still tells the application |
 | `patches/raven-pdflinks.patch` | a click on a link of the PDF viewer opens the address or goes to the page |
+| `patches/raven-scrollbars.patch` | the bars of a scroll box can be pressed where they cover a field or a button |
 
 ## The Raven patches
 

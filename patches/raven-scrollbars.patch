@@ -1,0 +1,30 @@
+diff --git a/src/widgets/scroll_box.c b/src/widgets/scroll_box.c
+index 57d45426..1ba72f21 100644
+--- a/src/widgets/scroll_box.c
++++ b/src/widgets/scroll_box.c
+@@ -220,6 +220,17 @@ static int rvn_scroll_box_touch_drags(rvn_widget_t* widget, float x, float y) {
+ 		(rvn_scrollbar_needed(&box->cross_bar) && rvn_rect_contains(cross_track, x, y));
+ }
+ 
++/* The bars are drawn over the content: where one is, a press is the bar's, not that of the child under it. */
++static int rvn_scroll_box_child_at(rvn_widget_t* widget, rvn_widget_t* child, float x, float y) {
++	rvn_scroll_box_t* box = (rvn_scroll_box_t*)widget;
++	rvn_rect_t main_track, cross_track;
++	RVN_UNUSED(child);
++	rvn_scroll_box_tracks(widget, &main_track, &cross_track);
++	if (rvn_scrollbar_needed(&box->main_bar) && rvn_rect_contains(main_track, x, y)) return R_FALSE;
++	if (rvn_scrollbar_needed(&box->cross_bar) && rvn_rect_contains(cross_track, x, y)) return R_FALSE;
++	return R_TRUE;
++}
++
+ const rvn_widget_class_t rvn_class_scroll_box = {
+ 	.type = R_WIDGET_SCROLL_BOX,
+ 	.name = "ScrollBox",
+@@ -231,6 +242,7 @@ const rvn_widget_class_t rvn_class_scroll_box = {
+ 	.paint = rvn_scroll_box_paint,
+ 	.paint_overlay = rvn_scroll_box_paint_overlay,
+ 	.event = rvn_scroll_box_event,
++	.child_at = rvn_scroll_box_child_at,
+ 	.set_attribute = rvn_scroll_box_set_attribute,
+ 	.pan = rvn_scroll_box_pan,
+ 	.touch_drags = rvn_scroll_box_touch_drags

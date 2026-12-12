@@ -1027,6 +1027,11 @@ class App:
             return state["widths"]
 
         def show_grid():
+            # the grid is made again at every change: the view stays where it was
+            kept = None
+            previous = state.get("scroller")
+            if previous is not None and r.Rwidget_is_valid(previous):
+                kept = r.Rscroll_box_get_offset(previous)
             ui.clear(holder)
             widths = column_widths()
             table = ui.grid()
@@ -1095,7 +1100,9 @@ class App:
                 ui.cell(table, ui.vbox(self.muted(str(number + 1)), ui.spacer(), grip, spacing=0), 0, number + 1)
             scroller = ui.scroll(table, fill=1)
             r.Rscroll_box_set_scroll_both(scroller, True)
-            ui.post(lambda: r.Rscroll_box_set_offset(scroller, 1.0e6, 0.0) if r.Rwidget_is_valid(scroller) else None)  # opens at the first column, on the right
+            state["scroller"] = scroller
+            x, y = kept if kept is not None else (1.0e6, 0.0)  # at first it opens at the first column, on the right
+            ui.post(lambda: r.Rscroll_box_set_offset(scroller, x, y) if r.Rwidget_is_valid(scroller) else None)
             ui.add(holder, scroller)
             changes = [("إضافة صف", "add", add_row), ("حذف صف", "remove", remove_row),
                        ("إضافة عمود", "add", add_column), ("حذف عمود", "remove", remove_column)]

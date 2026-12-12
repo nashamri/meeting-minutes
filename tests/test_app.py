@@ -249,6 +249,42 @@ drag_row_grip(0, -500)
 row_small = r.Rwidget_get_rect(find("cell-0"))
 check("and up makes it shorter, down to a minimum", row_small[3] < row_after[3] and row_small[3] >= 40, (row_after, row_small))
 check("the buttons of the height are gone", find("rows-tall") == r.R_INVALID_ID)
+# resizing leaves the view where it was
+def scroller_of(name):
+    widget = find(name)
+    while widget != r.R_INVALID_ID and r.Rwidget_get_type(widget) != r.R_WIDGET_SCROLL_BOX:
+        widget = r.Rwidget_get_parent(widget)
+    return widget
+
+
+drag_row_grip(0, 800)  # taller than the dialog: it can be scrolled
+frames(4)
+r.Rscroll_box_set_offset(scroller_of("cell-0"), 0.0, 120.0)
+frames(4)
+view_before = r.Rscroll_box_get_offset(scroller_of("cell-0"))
+drag_grip(0, -30)
+view_now = r.Rscroll_box_get_offset(scroller_of("cell-0"))
+check("the view was scrolled before the resize", view_before[1] > 50, view_before)
+check("after resizing a column the view stays where it was", abs(view_now[1] - view_before[1]) < 2 and abs(view_now[0] - view_before[0]) < 2, (view_before, view_now))
+drag_row_grip(1, 20)
+view_row = r.Rscroll_box_get_offset(scroller_of("cell-0"))
+check("and after resizing a row", abs(view_row[1] - view_before[1]) < 2, (view_before, view_row))
+# the horizontal bar is drawn over the cells at the bottom: a click on it reaches the bar, not a cell
+box = scroller_of("cell-0")
+r.Rscroll_box_set_offset(box, 0.0, 0.0)
+frames(4)
+drag_grip(0, -600)
+frames(4)
+box = scroller_of("cell-0")
+r.Rscroll_box_set_offset(box, 0.0, 0.0)
+frames(4)
+sx, sy, sw, sh = r.Rwidget_get_rect(box)
+r.Rwindow_inject_mouse_move(app.window, sx + sw - 30, sy + sh - 4)  # the track at the far end: a click there pages towards it
+r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, True)
+r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, False)
+frames(8)
+moved = r.Rscroll_box_get_offset(box)
+check("a click on the horizontal bar over the cells scrolls, and is not taken by a cell", abs(moved[0]) > 5, moved)
 click("table-save")
 check("changing the view does not change the table", article.body.count("[خلية]") == 1 and "#table(" in article.body, article.body)
 
