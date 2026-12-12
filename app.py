@@ -825,13 +825,6 @@ class App:
             tool("check", "التدقيق الإملائي", lambda: self.spell_check(article)),
         ))
         ui.add(box, body_editor)
-        for text, icon_name, attr in (("القرار / التوصية", "check-circle", "decision"), ("مستند القرار", "copy", "legal_refs")):
-            ui.add(box, heading(text, icon_name))
-            ui.add(box, ui.editor(getattr(article, attr), lambda t, f=attr: setattr(article, f, t),
-                                  min_rows=2, chars_per_row=chars, name=f"{attr}-{index}"))
-        ui.add(box, heading("الجهة ذات العلاقة", "user"))
-        ui.add(box, ui.combo(self.known_targets(), article.target, lambda t: setattr(article, "target", t),
-                             editable=True, name=f"target-{index}"))
 
         tables = find_tables(article.body)
         ui.add(box, heading(f"الجداول ({len(tables)})", "menu",
@@ -842,6 +835,13 @@ class App:
                 ui.label(f"الجدول {number + 1} — {rows}×{table.columns}"), ui.spacer(),
                 ui.button("تعديل", lambda n=number: self.table_editor(article, n), icon_name="edit", style="flat", name=f"edit-table-{index}-{number}"),
             ))
+        for text, icon_name, attr in (("القرار / التوصية", "check-circle", "decision"), ("مستند القرار", "copy", "legal_refs")):
+            ui.add(box, heading(text, icon_name))
+            ui.add(box, ui.editor(getattr(article, attr), lambda t, f=attr: setattr(article, f, t),
+                                  min_rows=2, chars_per_row=chars, name=f"{attr}-{index}"))
+        ui.add(box, heading("الجهة ذات العلاقة", "user"))
+        ui.add(box, ui.combo(self.known_targets(), article.target, lambda t: setattr(article, "target", t),
+                             editable=True, name=f"target-{index}"))
 
     def add_article(self) -> None:
         article = Article()
