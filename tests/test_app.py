@@ -863,6 +863,59 @@ check("a file of a topic that is gone is removed", not any("ذاهب" in n for n
 check("a file put there by hand stays", "ملاحظات.typ" in names, names)
 check("no temporary file stays", not list(safe.rglob("*.tmp")))
 
+# --- autosave and recovery
+import recovery
+app.reset_blank()
+app.AUTOSAVE_SECONDS = 0.0
+check("a clean meeting keeps no copy", not recovery.RECOVERY_FILE.exists())
+meeting.name = "لجنة النسخ"
+app.add_article()
+meeting.articles[-1].title = "موضوع لم يُحفظ"
+meeting.articles[-1].withdrawn = True
+meeting.articles[-1].extra = "#let hl(x) = x"
+app.autosave()
+copy = recovery.load_recovery()
+check("unsaved changes are kept in a copy", copy is not None and copy[0].name == "لجنة النسخ" and copy[0].articles[0].title == "موضوع لم يُحفظ", copy)
+check("the copy keeps what the app does not show", copy and copy[0].articles[0].withdrawn and copy[0].articles[0].extra == "#let hl(x) = x")
+check("no temporary file stays beside the copy", not list(main.CONFIG_DIR.glob("*.tmp")))
+app.mark_clean()
+check("saving removes the copy", not recovery.RECOVERY_FILE.exists())
+
+recovery.save_recovery(copy[0], None)
+app.reset_blank()  # (a new run: nothing is open)
+recovery.save_recovery(copy[0], None)
+app.recovery_pending = True
+app.offer_recovery()
+frames()
+check("a copy of an earlier run is offered", find("recovery-restore") != r.R_INVALID_ID)
+app.autosave()
+check("nothing overwrites it while it waits", recovery.load_recovery() is not None and recovery.load_recovery()[0].name == "لجنة النسخ")
+click("recovery-restore")
+frames()
+check("restoring brings the meeting back, still unsaved", meeting.name == "لجنة النسخ" and len(meeting.articles) == 1 and app.is_dirty())
+check("the copy is kept until the meeting is saved", recovery.RECOVERY_FILE.exists())
+
+app.mark_clean()
+recovery.save_recovery(copy[0], None)
+app.reset_blank()
+recovery.save_recovery(copy[0], None)
+app.recovery_pending = True
+app.offer_recovery()
+frames()
+click("recovery-discard")
+frames()
+check("ignoring it removes the copy and leaves the meeting alone", not recovery.RECOVERY_FILE.exists() and not meeting.name and not app.recovery_pending)
+
+recovery.save_recovery(_Meeting(), None)
+app.recovery_pending = True
+app.offer_recovery()
+frames()
+check("a copy with nothing unsaved is dropped without asking", not app.dialogs and not recovery.RECOVERY_FILE.exists())
+recovery.RECOVERY_FILE.write_text("{ broken", encoding="utf-8")
+check("a copy that cannot be read is no copy", recovery.load_recovery() is None)
+recovery.clear_recovery()
+app.AUTOSAVE_SECONDS = 20.0
+
 r.Rshutdown()
 print(f"{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

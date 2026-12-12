@@ -15,6 +15,7 @@ import raven as r
 
 import logic
 import rvui as ui
+import recovery
 import underline
 from main import (
     APP_DISPLAY_NAME,
@@ -106,7 +107,12 @@ def _font_args() -> list[str]:
 
 
 class App:
+    AUTOSAVE_SECONDS = 20.0  # a copy of unsaved changes is kept this often, to bring them back after a crash
+
     def __init__(self) -> None:
+        self.recovery_pending = False  # a copy from an earlier run waits for an answer: nothing overwrites it meanwhile
+        self.autosave_at = 0.0
+        self.autosaved = None  # the fingerprint of the meeting in the last copy
         self.meeting = Meeting()
         self.loaded_path: Path | None = None
         self.saved_fingerprint = logic._meeting_fingerprint(self.meeting)
@@ -172,6 +178,8 @@ class App:
         self.watched_size = None
         self._size_timer = r.RTimerCallback(lambda timer, user: self._watch_size())
         r.Rtimer_create(0.12, True, self._size_timer)
+        self.recovery_pending = recovery.load_recovery() is not None
+        ui.later(0.5, self.offer_recovery)
         if not os.environ.get("MEETING_MINUTES_NO_UPDATE_CHECK"):
             threading.Thread(target=self._check_for_update, daemon=True).start()
 
@@ -306,6 +314,7 @@ class App:
         self._build_tabs()
 
     def _periodic(self) -> None:
+        self.autosave()
         if self.is_dirty() != self.header_dirty:
             self._build_header()
         if self.active_count() != self.tab_count:
@@ -412,12 +421,73 @@ class App:
 
     def mark_clean(self) -> None:
         self.saved_fingerprint = logic._meeting_fingerprint(self.meeting)
+        if not self.recovery_pending:  # what was kept is saved now (or given up)
+            recovery.clear_recovery()
+            self.autosaved = None
+
+    def autosave(self) -> None:
+        """Keeps a copy of the unsaved changes, apart from the saved files."""
+        if self.recovery_pending or not self.is_dirty():
+            return
+        fingerprint = logic._meeting_fingerprint(self.meeting)
+        if fingerprint == self.autosaved or time.monotonic() - self.autosave_at < self.AUTOSAVE_SECONDS:
+            return
+        try:
+            recovery.save_recovery(self.meeting, self.loaded_path)
+        except OSError:
+            return  # not worth a message every few seconds: the next try may work
+        self.autosaved, self.autosave_at = fingerprint, time.monotonic()
+
+    def offer_recovery(self) -> None:
+        """At start: a copy left by a run that did not end well is offered back."""
+        found = recovery.load_recovery()
+        if found is None:
+            self.recovery_pending = False
+            return
+        copy, path, when = found
+        saved = None
+        if path is not None and logic._is_meeting_dir(path):
+            try:
+                saved = read_meeting(path)
+                saved.number_num = logic._normalize_meeting_number(saved.number_num)
+            except (OSError, UnicodeDecodeError):
+                saved = None
+        base = saved if saved is not None else Meeting()
+        if logic._meeting_fingerprint(copy) == logic._meeting_fingerprint(base):
+            recovery.clear_recovery()  # nothing in it that is not saved
+            self.recovery_pending = False
+            return
+
+        def restore():
+            self.close_dialog(card)
+            self.replace_meeting(copy, path)
+            self.refresh_all()
+            self._build_tabs()
+            self.switch_tab(FRONT)
+            self.saved_fingerprint = logic._meeting_fingerprint(base)  # what is on disk: the copy is not saved yet
+            self.recovery_pending = False
+            self.notify("استُعيدت التغييرات غير المحفوظة. احفظ الاجتماع لتثبيتها.", "positive", 6)
+
+        def discard():
+            self.close_dialog(card)
+            recovery.clear_recovery()
+            self.recovery_pending = False
+
+        name = (copy.name or "").strip() or "اجتماع جديد"
+        stamp = time.strftime("%H:%M  %Y/%m/%d", time.localtime(when))
+        card = self.dialog(
+            "استعادة تغييرات غير محفوظة",
+            ui.label(f"وُجدت نسخة غير محفوظة من «{name}» (آخر نسخة: {stamp}). يبدو أن التطبيق أُغلق قبل الحفظ. هل تريد استعادتها؟", wrap=True),
+            self.buttons_row(ui.button("تجاهل", discard, style="flat", name="recovery-discard"),
+                             ui.button("استعادة", restore, style="primary", name="recovery-restore")),
+            on_closed=lambda: setattr(self, "recovery_pending", False),
+        )
 
     def _on_close(self, window, user) -> int:
         if not self.is_dirty():
             return 1
         self.confirm("تغييرات غير محفوظة", "يوجد اجتماع بتغييرات غير محفوظة. هل تريد الإغلاق دون حفظ؟",
-                     "إغلاق دون حفظ", lambda: r.Rquit(0))
+                     "إغلاق دون حفظ", lambda: (recovery.clear_recovery(), r.Rquit(0)))
         return 0
 
     # --- front matter --------------------------------------------------------

@@ -96,7 +96,7 @@ cp vendor/pdfium/windows/LICENSE "$out/python/LICENSE.pdfium.txt"
 
 # --- the app ------------------------------------------------------------------
 echo "== app"
-cp app.py rvui.py logic.py main.py models.py typst_io.py typst_runner.py typst_tables.py spell_check.py underline.py pyproject.toml \
+cp app.py rvui.py logic.py main.py models.py typst_io.py typst_runner.py typst_tables.py spell_check.py underline.py recovery.py pyproject.toml \
 	packaging/windows/start.py "$out/app/"
 cp -r assets "$out/app/"
 sed "s/$/\r/" packaging/windows/README.txt > "$out/README.txt"

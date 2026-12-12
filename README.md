@@ -22,6 +22,7 @@ packaging/linux/build.sh     # dist/meeting-minutes-x86_64.AppImage, built on Li
 | `models.py`, `typst_*.py` | the meeting, and reading and writing it as Typst |
 | `spell_check.py` | spell check with the native Hunspell library and the same Arabic dictionary |
 | `underline.py` | underlines misspelled words while typing, with that checker |
+| `recovery.py` | the copy of unsaved changes, kept apart to bring them back after a crash |
 | `shell.nix` | Linux: Raven with our patches, Python, typst |
 | `flake.nix`, `package.nix`, `raven.nix` | `nix build` / `nix run` for the app, `nix develop` for the shell (nixpkgs pinned by `flake.lock`) |
 | `packaging/` | the Raven version (`raven.json`), the Windows build and the Linux AppImage build |
