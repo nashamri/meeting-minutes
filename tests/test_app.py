@@ -233,6 +233,8 @@ check("a table without the wrapper has no language", _find("x #table(columns: 1,
 old_body = article.body
 click("add-table-0")
 click("table-lang-en")
+english_cells = [r.Rwidget_get_rect(find(f"cell-{i}")) for i in (0, 1)]
+check("an English table reads from the left", english_cells[0][0] < english_cells[1][0], english_cells)
 type_into("cell-0", "x")
 click("table-save")
 check("a new table can be set in English", 'set text(lang: "en")' in article.body and article.body.count("table(") == old_body.count("table(") + 1, article.body[-160:])

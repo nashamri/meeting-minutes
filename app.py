@@ -1080,7 +1080,10 @@ class App:
                 kept = r.Rscroll_box_get_offset(previous)
             ui.clear(holder)
             widths = column_widths()
+            ltr = spec.lang not in ("", "ar")  # a table in English reads from the left
             table = ui.grid()
+            if ltr:
+                r.Rwidget_set_direction(table, r.R_DIRECTION_LTR)
             # the first row of the grid: its number and a handle to drag its width, over each column
             by_column = {c: [] for c in range(len(widths))}
             by_row: dict[int, list[int]] = {}
@@ -1099,7 +1102,7 @@ class App:
                                 if r.Rwidget_is_valid(widget):
                                     _x, _y, _w, height = r.Rwidget_get_rect(widget)
                                     r.Rwidget_set_size(widget, float(state["widths"][c]), max(1.0, height))
-                        self.column_drag = {"axis": "x", "start": event.x, "size": state["widths"][c], "set": set_width, "done": show_grid}
+                        self.column_drag = {"axis": "x", "sign": 1 if ltr else -1, "start": event.x, "size": state["widths"][c], "set": set_width, "done": show_grid}
                         return True
                     return False
 
@@ -1118,6 +1121,8 @@ class App:
                 editor = ui.editor(item.content, lambda t, i=index: setattr(spec.cells[i], "content", t),
                                    min_rows=1, max_rows=AUTO_LINES,
                                    chars_per_row=max(8, (cell_width - 28) // 8), width=cell_width, name=f"cell-{index}", **extra)
+                if ltr:
+                    r.Rwidget_set_direction(editor, r.R_DIRECTION_LTR)
                 if span == 1:
                     by_column[column].append(editor)
                 by_row.setdefault(row, []).append(editor)
@@ -1147,7 +1152,7 @@ class App:
             scroller = ui.scroll(table, fill=1)
             r.Rscroll_box_set_scroll_both(scroller, True)
             state["scroller"] = scroller
-            x, y = kept if kept is not None else (1.0e6, 0.0)  # at first it opens at the first column, on the right
+            x, y = kept if kept is not None else (0.0 if ltr else 1.0e6, 0.0)  # at first it opens at the first column
             ui.post(lambda: r.Rscroll_box_set_offset(scroller, x, y) if r.Rwidget_is_valid(scroller) else None)
             ui.add(holder, scroller)
             changes = [("إضافة صف", "add", add_row), ("حذف صف", "remove", remove_row),
@@ -1187,10 +1192,15 @@ class App:
                 options.append((spec.lang, spec.lang))
 
             def choose(code):
+                before = spec.lang not in ("", "ar")
                 spec.lang = code
                 show_lang()
                 if state["source"]:
                     show_source()
+                    return
+                if (code not in ("", "ar")) != before:  # the table turns round: it opens at its first column again
+                    state["scroller"] = None
+                show_grid()
 
             for code, text in options:
                 ui.add(lang_row, ui.button(text, lambda c=code: choose(c), style="primary" if spec.lang == code else "flat",
@@ -2017,7 +2027,7 @@ class App:
             if e.type == r.R_EVENT_MOUSE_MOVE:
                 # the table is right to left: the handle of a column is on its left edge, and going left widens;
                 # the handle of a row is under it, and going down makes it taller
-                delta = (drag["start"] - e.x) if drag["axis"] == "x" else (e.y - drag["start"])
+                delta = drag["sign"] * (e.x - drag["start"]) if drag["axis"] == "x" else (e.y - drag["start"])
                 drag["set"](drag["size"] + delta)
             else:
                 self.column_drag = None
