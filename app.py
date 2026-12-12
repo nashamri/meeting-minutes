@@ -40,6 +40,7 @@ from main import (
     load_personal_dict,
     load_recent_meetings,
     load_theme,
+    load_look,
     load_title_font,
     load_title_size,
     load_update_last_seen,
@@ -50,6 +51,7 @@ from main import (
     save_font_size,
     save_meetings_root,
     save_theme,
+    save_look,
     save_title_font,
     save_title_size,
     save_update_last_seen,
@@ -181,7 +183,10 @@ class App:
 
     def _apply_theme(self) -> None:
         dark = load_theme() == "dark"
-        r.Rlook_set(r.R_LOOK_RAVEN_DARK if dark else r.R_LOOK_RAVEN_LIGHT)
+        look = {"flat": (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT),
+                "glass": (r.R_LOOK_RAVEN_GLASS_DARK, r.R_LOOK_RAVEN_GLASS_LIGHT),
+                "native": (r.R_LOOK_NATIVE_DARK, r.R_LOOK_NATIVE_LIGHT)}[load_look()]
+        r.Rlook_set(look[0] if dark else look[1])
         accent = (0x3D, 0x8B, 0xD8) if dark else (0x19, 0x76, 0xD2)
         r.Rtheme_set_accent(*(c / 255 for c in accent))
         r.Rtheme_set_font(self.font)
@@ -1876,6 +1881,9 @@ class App:
 
     def toggle_theme(self) -> None:
         save_theme("light" if load_theme() == "dark" else "dark")
+        self.restyle()
+
+    def restyle(self) -> None:
         self._apply_theme()
         # colors given to widgets are read when they are made: make them again
         tab = self.active_tab
@@ -1893,7 +1901,10 @@ class App:
     def open_settings(self) -> None:
         labels = list(FONT_LABELS.values())
         keys = {label: key for key, label in FONT_LABELS.items()}
+        looks = {"flat": "مسطّح", "glass": "زجاجي", "native": "حسب النظام"}
+        look_keys = {text: key for key, text in looks.items()}
         state = {"font": load_font(), "title_font": load_title_font()}
+        state["look"] = load_look()
         root = ui.text_input(str(load_meetings_root()), fill=1, name="settings-root")
 
         def browse():
@@ -1928,8 +1939,12 @@ class App:
             save_title_font(state["title_font"])
             save_font_size(clamp(body_size, DEFAULT_FONT_SIZE))
             save_title_size(clamp(title_size, DEFAULT_TITLE_SIZE))
+            look_changed = state["look"] != load_look()
+            save_look(state["look"])
             self.notify("تم حفظ الإعدادات.", "positive")
             self.close_dialog(card)
+            if look_changed:
+                ui.post(self.restyle)
 
         config = Path(self.info["config_path"])
         card = self.dialog(
@@ -1937,6 +1952,9 @@ class App:
             self.muted("مجلد الاجتماعات"),
             ui.hbox(root, ui.button("", browse, icon_name="open", style="flat", tooltip="تصفّح")),
             self.muted("الموقع الافتراضي لحفظ المحاضر الجديدة. لن تُنقل المحاضر الموجودة."),
+            self.muted("المظهر"),
+            ui.combo(list(looks.values()), looks[state["look"]], lambda t: state.update(look=look_keys.get(t, state["look"])), name="settings-look"),
+            self.muted("مسطّح: بسيط وكثيف للعمل. زجاجي: أزرار وحقول شفافة مستديرة. حسب النظام: مظهر ويندوز أو ماك أو جنوم."),
             self.muted("خط النص"), body_row,
             self.muted("خط عناوين المواضيع"), title_row,
             self.muted("تُطبَّق الخطوط والأحجام عند حفظ المحضر التالي."),

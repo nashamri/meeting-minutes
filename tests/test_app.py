@@ -366,6 +366,20 @@ app.remove_article(two)
 frames()
 check("deleting the second of two equal topics keeps the first", len(meeting.articles) == 1 and meeting.articles[0] is one)
 
+# --- the look of the controls
+check("the look is flat by default", main.load_look() == "flat" and r.Rlook_get() in (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))
+for chosen, expected in (("glass", (r.R_LOOK_RAVEN_GLASS_DARK, r.R_LOOK_RAVEN_GLASS_LIGHT)), ("native", (r.R_LOOK_NATIVE_DARK, r.R_LOOK_NATIVE_LIGHT)), ("flat", (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))):
+    main.save_look(chosen)
+    app.restyle()
+    frames()
+    check(f"the {chosen} look is applied", r.Rlook_get() in expected and app.window != r.R_INVALID_ID, r.Rlook_get())
+check("a made-up look is refused", main.load_look() == "flat")
+try:
+    main.save_look("neon")
+    check("an unknown look is refused", False)
+except ValueError:
+    check("an unknown look is refused", True)
+
 # --- undo of what changes the structure
 for leftover in list(app.dialogs):
     app.close_dialog(leftover)

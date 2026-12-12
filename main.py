@@ -19,6 +19,7 @@ CONFIG_DIR = Path(platformdirs.user_config_dir(APP_NAME))
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
 VALID_THEMES = ("light", "dark")
+VALID_LOOKS = ("flat", "glass", "native")  # how the controls look: Raven flat, Raven glass, or the system's
 # Body and title share the same font catalog. Stored as the Typst family
 # name; UI maps to friendly labels via FONT_LABELS.
 VALID_FONTS = (
@@ -74,6 +75,19 @@ def save_theme(theme: str) -> None:
         raise ValueError(f"Invalid theme {theme!r}; expected one of {VALID_THEMES}")
     data = _load_config()
     data["theme"] = theme
+    _save_config(data)
+
+
+def load_look() -> str:
+    look = _load_config().get("look")
+    return look if look in VALID_LOOKS else "flat"
+
+
+def save_look(look: str) -> None:
+    if look not in VALID_LOOKS:
+        raise ValueError(f"Invalid look {look!r}; expected one of {VALID_LOOKS}")
+    data = _load_config()
+    data["look"] = look
     _save_config(data)
 
 
