@@ -123,6 +123,7 @@ class App:
         self.check_status: dict[int, int] = {}
         self.spell_all_status: str | None = None
         self.dialogs: list[int] = []
+        self.dialog_sizes: dict[int, dict] = {}  # the size each open dialog asked for
         self.update: dict = {}
         self.info = get_app_info()
         self.rows: dict[int, dict] = {}  # widgets of each article, by id(article)
@@ -329,10 +330,15 @@ class App:
             width=min(width, self.window_size()[0] - 48), height=height,
         )
         self.dialogs.append(card)
+        # what it was asked for, to follow the window when this changes size
+        window_height = self.window_size()[1]
+        tall = height > 0 and height >= window_height - 130  # one that fills the window follows its height
+        self.dialog_sizes[card] = {"width": width, "height": height, "tall": tall, "margin": window_height - height}
 
         def closed(_result):
             if card in self.dialogs:
                 self.dialogs.remove(card)
+            self.dialog_sizes.pop(card, None)
             if on_closed is not None:
                 on_closed()
 
@@ -1753,9 +1759,25 @@ class App:
             r.Rslot_set_halign(image, r.R_HALIGN_CENTER)
             ui.add(holder, image)
 
+    def resize_dialogs(self, width: int, height: int) -> None:
+        """The dialogs follow the window: none wider than it, and one that filled it still does."""
+        for card in list(self.dialogs):
+            spec = self.dialog_sizes.get(card)
+            if spec is None or not r.Rwidget_is_valid(card):
+                continue
+            new_width = float(max(280, min(spec["width"], width - 48)))
+            if spec["height"] <= 0:
+                new_height = -1.0
+            elif spec["tall"]:
+                new_height = float(max(240, height - spec["margin"]))
+            else:
+                new_height = float(max(200, min(spec["height"], height - 60)))
+            r.Rwidget_set_size(card, new_width, new_height)
+
     def _on_resize(self, window, width, height, user=None) -> None:
         """The PDF is drawn again at every width while the window is dragged, which is slow: the
         viewer is hidden while the size changes and shown once it has been still for a moment."""
+        self.resize_dialogs(width, height)
         view = getattr(self, "pdf_view", None)
         if view is None or not r.Rwidget_is_valid(view) or self.active_tab != PDF:
             return

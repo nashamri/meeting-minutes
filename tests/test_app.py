@@ -563,6 +563,36 @@ try:
 except ValueError:
     check("an unknown font is refused", True)
 
+# --- the dialogs follow the size of the window
+for leftover in list(app.dialogs):
+    app.close_dialog(leftover)
+frames()
+app.open_search()
+frames()
+search_card = app.dialogs[-1]
+big = r.Rwidget_get_rect(search_card)
+app.open_settings()
+frames()
+settings_card = app.dialogs[-1]
+r.Rwindow_set_size(app.window, 700, 520)
+frames(2)
+app._on_resize(app.window, 700, 520)
+frames(4)
+small_search = r.Rwidget_get_rect(search_card)
+small_settings = r.Rwidget_get_rect(settings_card)
+check("a dialog is no wider than the smaller window", small_search[2] <= 700 - 48 and small_settings[2] <= 700 - 48, (small_search, small_settings))
+check("one that filled the window keeps filling it", small_search[3] <= 520 and small_search[3] >= 520 - 130, small_search)
+r.Rwindow_set_size(app.window, 1300, 900)
+frames(2)
+app._on_resize(app.window, 1300, 900)
+frames(4)
+large_search = r.Rwidget_get_rect(search_card)
+check("and grows with it", large_search[3] > small_search[3] + 200 and large_search[2] >= small_search[2], (small_search, large_search))
+for leftover in list(app.dialogs):
+    app.close_dialog(leftover)
+r.Rwindow_set_size(app.window, 1000, 760)
+frames(4)
+
 # --- the look of the controls
 check("the look is flat by default", main.load_look() == "flat" and r.Rlook_get() in (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))
 for chosen, expected in (("glass", (r.R_LOOK_RAVEN_GLASS_DARK, r.R_LOOK_RAVEN_GLASS_LIGHT)), ("native", (r.R_LOOK_NATIVE_DARK, r.R_LOOK_NATIVE_LIGHT)), ("flat", (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))):
