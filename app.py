@@ -698,6 +698,22 @@ class App:
     def article_title(self, index: int, article: Article) -> str:
         return f"{index + 1}. {self.article_name(index, article)}"
 
+    def minutes_number(self, index: int) -> int:
+        """The number the topic has in the minutes: the withdrawn ones are not counted."""
+        return sum(1 for a in self.meeting.articles[: index + 1] if not a.withdrawn)
+
+    def toggle_withdrawn(self, article: Article) -> None:
+        withdraw = not article.withdrawn
+
+        def set_to(value):
+            def run():
+                article.withdrawn = value
+                self.refresh_articles()
+            return run
+
+        self.record("سحب موضوع" if withdraw else "إعادة موضوع", set_to(withdraw), set_to(not withdraw),
+                    undoable_message="سُحب الموضوع: لن يظهر في المحضر" if withdraw else "أُعيد الموضوع إلى المحضر")
+
     def article_row(self, index: int, article: Article) -> int:
         key = id(article)
         status = self.check_status.get(key)
@@ -705,19 +721,26 @@ class App:
         opened = key in self.expanded
 
         # the number is a badge in the colour of the status; the title keeps the colour of the text
-        text = ui.label(self.article_name(index, article), bold=True, bold_font=self.bold, fill=1)
+        gone = article.withdrawn
+        text = ui.label(self.article_name(index, article), bold=True, bold_font=self.bold, fill=1,
+                        role=r.R_COLOR_TEXT_PLACEHOLDER if gone else None)
         arrow = ui.icon("chevron-down" if opened else "chevron-left", size=16, role=r.R_COLOR_TEXT_PLACEHOLDER)
+        if gone:
+            role = r.R_COLOR_TEXT_PLACEHOLDER
         tint = ui.color(role)
-        badge = ui.border(ui.label(str(index + 1), bold=True, bold_font=self.bold, role=role, halign=r.R_HALIGN_CENTER),
+        badge = ui.border(ui.label("—" if gone else str(self.minutes_number(index)), bold=True, bold_font=self.bold, role=role, halign=r.R_HALIGN_CENTER),
                           padding=(8, 2, 8, 2), radius=7, background=(*tint[:3], 0.16), valign=r.R_VALIGN_CENTER, width=34)
         head = ui.button("", lambda: self.toggle_article(article), style="flat", fill=1, name=f"article-{index}")
-        ui.add(head, ui.hbox(badge, text, arrow, spacing=10))
+        tag = [ui.label("مسحوب", size=13, role=r.R_COLOR_WARNING, name=f"withdrawn-{index}")] if gone else []
+        ui.add(head, ui.hbox(badge, text, *tag, arrow, spacing=10))
         handle = ui.border(ui.icon("menu", size=16, role=r.R_COLOR_TEXT_PLACEHOLDER), padding=6,
                            valign=r.R_VALIGN_CENTER, tooltip="اسحب لتغيير الترتيب")
         r.Rwidget_set_cursor(handle, r.R_CURSOR_MOVE)
         ui.on_event(handle, lambda event, a=article, h=handle: self.handle_event(event, a, h))
         kebab = ui.button("", None, icon_name="more-vertical", style="flat", name=f"article-menu-{index}")
         self._on_click(kebab, lambda: self.menu(kebab, [
+            ("إعادة الموضوع إلى المحضر" if article.withdrawn else "سحب الموضوع", "refresh" if article.withdrawn else "close",
+             lambda: self.toggle_withdrawn(article)),
             ("حفظ كقالب", "star", lambda: self.save_article_template(article)),
             ("حذف الموضوع", "delete", lambda: self.remove_article(article)),
         ]))

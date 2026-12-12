@@ -98,6 +98,7 @@ def _meeting_fingerprint(m: Meeting) -> str:
                 art.decision or "",
                 art.legal_refs or "",
                 art.target or "",
+                "w" if art.withdrawn else "",
             ]
         )
     return hashlib.md5("\x00".join(parts).encode("utf-8")).hexdigest()

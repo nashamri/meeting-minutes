@@ -101,7 +101,11 @@ def _render_main(meeting: Meeting, article_filenames: list[str]) -> str:
     signatures_rows = "\n".join(
         f"  [{i + 1}], [{_f(m.name)}], []," for i, m in enumerate(meeting.members)
     )
-    includes = "\n".join(f'#include "articles/{n}"' for n in article_filenames)
+    # a withdrawn topic stays in the list with its include commented out, as one does by hand
+    includes = "\n".join(
+        ("// " if article.withdrawn else "") + f'#include "articles/{name}"'
+        for name, article in zip(article_filenames, meeting.articles)
+    )
     return (
         '#import "lib/setup.typ": *\n'
         "\n"
@@ -309,8 +313,10 @@ def _extract_members(main_typ: str) -> list[Member]:
     return members
 
 
-def _extract_article_includes(main_typ: str) -> list[str]:
-    return re.findall(r'#include\s+"articles/([^"]+)"', main_typ)
+def _extract_article_includes(main_typ: str) -> list[tuple[str, bool]]:
+    """(file, withdrawn): an include commented out with // is a topic that was withdrawn."""
+    found = re.findall(r'^[ \t]*(//[ \t]*)?#include\s+"articles/([^"]+)"', main_typ, re.MULTILINE)
+    return [(name, bool(comment)) for comment, name in found]
 
 
 def _extract_function_content_arg(source: str, fn_name: str) -> str:
@@ -364,7 +370,7 @@ def read_meeting(src_dir: Path) -> Meeting:
         meeting.academic_year = _extract_string_let(text, "academic-year")
 
     main_path = src_dir / "main.typ"
-    article_filenames: list[str] = []
+    article_filenames: list[tuple[str, bool]] = []
     if main_path.exists():
         main_text = main_path.read_text(encoding="utf-8")
         meeting.members = _extract_members(main_text)
@@ -386,7 +392,7 @@ def read_meeting(src_dir: Path) -> Meeting:
             meeting.closing_notes = stripped
 
     articles_dir = src_dir / "articles"
-    for filename in article_filenames:
+    for filename, withdrawn in article_filenames:
         article_path = articles_dir / filename
         if not article_path.exists():
             continue
@@ -405,6 +411,7 @@ def read_meeting(src_dir: Path) -> Meeting:
                 legal_refs=_extract_content_let(text, "articles"),
                 target=target,
                 extra=_extract_extra(text),
+                withdrawn=withdrawn,
             )
         )
 

@@ -366,6 +366,34 @@ app.remove_article(two)
 frames()
 check("deleting the second of two equal topics keeps the first", len(meeting.articles) == 1 and meeting.articles[0] is one)
 
+# --- a withdrawn topic
+import tempfile
+app.reset_blank()
+for title in ("الأول", "الثاني", "الثالث"):
+    app.add_article()
+    meeting.articles[-1].title = title
+a1, a2, a3 = meeting.articles
+app.switch_tab(appmodule.ARTICLES)
+app.toggle_withdrawn(a2)
+frames()
+check("a topic can be withdrawn", a2.withdrawn and not a1.withdrawn)
+check("it is marked", find("withdrawn-1") != r.R_INVALID_ID)
+check("the minutes number skips it", app.minutes_number(0) == 1 and app.minutes_number(2) == 2, (app.minutes_number(0), app.minutes_number(2)))
+check("withdrawing makes the meeting dirty", app.is_dirty())
+folder_w = Path(tempfile.mkdtemp()) / "m"
+typst_io.write_meeting(meeting, folder_w)
+main_text = (folder_w / "main.typ").read_text(encoding="utf-8")
+lines = [l for l in main_text.splitlines() if "#include" in l]
+check("main.typ comments out its include, as by hand", [l.startswith("//") for l in lines] == [False, True, False], lines)
+check("its file is still written", len(list((folder_w / "articles").glob("*.typ"))) == 3)
+back = typst_io.read_meeting(folder_w)
+check("and it comes back withdrawn", [a.withdrawn for a in back.articles] == [False, True, False] and back.articles[1].title == "الثاني", [(a.title, a.withdrawn) for a in back.articles])
+typst_io.write_meeting(back, folder_w)
+check("saving again keeps the file of a withdrawn topic", len(list((folder_w / "articles").glob("*.typ"))) == 3)
+app.undo()
+check("undo brings it back to the minutes", not a2.withdrawn and find("withdrawn-1") == r.R_INVALID_ID)
+check("a hand-commented include with spaces is read", typst_io._extract_article_includes('#include "articles/a.typ"\n  //   #include "articles/b.typ"\n') == [("a.typ", False), ("b.typ", True)])
+
 # --- the look of the controls
 check("the look is flat by default", main.load_look() == "flat" and r.Rlook_get() in (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))
 for chosen, expected in (("glass", (r.R_LOOK_RAVEN_GLASS_DARK, r.R_LOOK_RAVEN_GLASS_LIGHT)), ("native", (r.R_LOOK_NATIVE_DARK, r.R_LOOK_NATIVE_LIGHT)), ("flat", (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))):
