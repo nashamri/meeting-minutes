@@ -1819,6 +1819,9 @@ class App:
             return
         self.compiling = True
         self.notify("جارٍ التصدير...", "info", 3)
+        before_export = self.active_tab
+        self.show_export_skeleton()  # the shape of the pages, shimmering, until the file is there
+        self.switch_tab(PDF)
         pdf = folder / "main.pdf"
         preview = folder / "_preview"
         use_view = bool(r.Rpdf_is_available())  # PDFium shows the PDF itself; else pictures of its pages
@@ -1847,11 +1850,14 @@ class App:
 
         def failed(message):
             self.compiling = False
+            self.build_preview()  # what was there before, in the place of the placeholder
+            self.switch_tab(before_export)
             self.notify(message, "negative", 10)
 
         def done(pages):
             self.compiling = False
             if self.loaded_path != folder:
+                self.build_preview()
                 return  # another meeting was opened meanwhile
             self.pages, self.pdf_path = pages, pdf
             self.build_preview()
@@ -1958,6 +1964,46 @@ class App:
         self.page_total = r.Rpdf_view_get_page_count(view)
         ui.add(page, view)
         self.pdf_view = view
+
+    def show_export_skeleton(self) -> None:
+        """While the PDF is made: a page with the places of a heading, lines and a table, each one shimmering."""
+        page = self.page_boxes[PDF]
+        ui.clear(page)
+        for texture in self.textures:
+            r.Rtexture_destroy(texture)
+        self.textures = []
+        dark = load_theme() == "dark"
+        base = (0.22, 0.23, 0.26, 1.0) if dark else (0.88, 0.89, 0.91, 1.0)
+        light = (0.34, 0.35, 0.39, 1.0) if dark else (0.97, 0.97, 0.98, 1.0)
+        shimmer = r.Reffect_get(r.R_EFFECT_SHIMMER)
+
+        def block(width, height, **kw):
+            look = r.RShaderLook()
+            r.Rshader_look_init(look)
+            r.Reffect_get_defaults(r.R_EFFECT_SHIMMER, look)
+            look.color[:] = base
+            look.color2[:] = light
+            look.radius = 6.0
+            holder = ui.border(ui.spacer(), padding=0, radius=6, width=width, height=height, **kw)
+            r.Rborder_set_effect(holder, shimmer, look)
+            return holder
+
+        paper = min(700, self.window_size()[0] - 80)
+        lines = [block(paper * share, 12) for share in (0.5, 0.95, 0.9, 0.97, 0.6)]
+        sheet = ui.border(
+            ui.vbox(
+                ui.hbox(block(paper * 0.22, 54), ui.spacer(), block(paper * 0.28, 54)),
+                block(paper * 0.4, 18, halign=r.R_HALIGN_CENTER),
+                ui.vbox(*[block(paper * 0.86, 16) for _ in range(3)], spacing=10),
+                block(paper * 0.86, 150),
+                ui.vbox(*lines, spacing=10),
+                spacing=26,
+            ),
+            padding=26, radius=4, background=ui.color(r.R_COLOR_PANEL), outline=ui.color(r.R_COLOR_SEPARATOR),
+            width=paper, name="export-skeleton", halign=r.R_HALIGN_CENTER,
+        )
+        ui.add(page, self.muted("جارٍ إنشاء الملف…", halign=r.R_HALIGN_CENTER))
+        ui.add(page, sheet)
 
     def print_pdf(self, path: Path) -> None:
         if sys.platform == "win32":

@@ -446,8 +446,10 @@ check("topics read back", [(a.title, a.body.strip()) for a in loaded.articles] =
 
 # --- export
 app.compile()
+check("while the PDF is made, the preview shows the shape of the pages", find("export-skeleton") != r.R_INVALID_ID and app.active_tab == appmodule.PDF)
 check("export makes a PDF", until(lambda: app.has_pdf() and app.history[-1][1].startswith("تم التصدير")), app.history[-3:])
 frames()
+check("and the placeholder is gone once the file is there", find("export-skeleton") == r.R_INVALID_ID)
 if r.Rpdf_is_available():
     check("the PDF is shown by the viewer, not as pictures", app.page_total > 0 and not app.pages and r.Rwidget_is_valid(app.pdf_view), (app.page_total, app.pages))
     app.switch_tab(appmodule.PDF)
