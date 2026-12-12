@@ -306,7 +306,8 @@ check("the slash key opens the filter, with the cursor in it and no slash typed"
 r.Rwindow_inject_text(app.window, "ا/ب")
 frames()
 check("a slash typed in a field stays text", app.filter_text == "ا/ب" and app.filter_open, app.filter_text)
-click("filter-toggle")
+key(r.R_KEY_ESCAPE)
+check("Esc closes the filter and shows every topic", not app.filter_open and app.filter_text == "" and all(visible(a) for a in meeting.articles))
 meeting.articles.remove(extra)
 app.build_articles()
 

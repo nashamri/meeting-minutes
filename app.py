@@ -1635,6 +1635,11 @@ class App:
             self.slash_at = time.time()  # the / may still arrive as text, in the field this opens
             ui.post(self.open_filter)
             return 1
+        if e.type == r.R_EVENT_KEY_DOWN and e.key == r.R_KEY_ESCAPE and not e.modifiers and not self.dialogs and self.filter_open:
+            focused = r.Rwindow_get_focused_widget(self.window)
+            if focused == r.Rwidget_find(self.window, "filter-field") or not self.is_typing():
+                ui.post(self.toggle_filter)
+                return 1
         if e.type != r.R_EVENT_KEY_DOWN or not e.modifiers & r.R_MOD_CTRL or self.dialogs:
             return 0
         shift = bool(e.modifiers & r.R_MOD_SHIFT)
