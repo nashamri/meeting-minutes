@@ -110,6 +110,8 @@ class App:
         self.expanded: set[int] = set()
         self.filter_open = False  # the filter of the topics of the open meeting
         self.slash_at = 0.0
+        self.undo_stack: list = []  # (label, do, undo) of what changed the structure: members, topics, tables
+        self.redo_stack: list = []
         self.filter_text = ""
         self.check_status: dict[int, int] = {}
         self.spell_all_status: str | None = None
@@ -197,6 +199,8 @@ class App:
 
     def _build(self) -> None:
         self.toast = r.Rwidget_create(r.R_WIDGET_TOAST)
+        self.toast_action = lambda toast, _user=None: self.undo()  # the "تراجع" button of a message
+        r.Rtoast_set_action_callback(self.toast, self.toast_action)
         self.header = ui.hbox(spacing=2)
         self.tab_bar = ui.hbox(spacing=4, pad=(8, 4, 8, 4))
         self.switcher = r.Rwidget_create(r.R_WIDGET_SWITCHER)
@@ -549,15 +553,69 @@ class App:
                 spacing=6,
             ))
 
-    def add_member(self) -> None:
-        self.meeting.members.append(Member())
+    # --- undo ----------------------------------------------------------------
+
+    def record(self, label: str, do, undo, undoable_message: str | None = None) -> None:
+        """Does the action and keeps how to take it back (Ctrl+Z) and to do it again (Ctrl+Shift+Z)."""
+        do()
+        self.undo_stack.append((label, do, undo))
+        del self.undo_stack[:-50]
+        self.redo_stack.clear()
+        if undoable_message:
+            self.notify_with_undo(undoable_message)
+
+    def notify_with_undo(self, message: str) -> None:
+        r.Rtoast_set_action_text(self.toast, "تراجع")
+        self.notify(message, "info", 8)
+        r.Rtoast_set_action_text(self.toast, "")
+
+    def undo(self) -> None:
+        if not self.undo_stack:
+            self.notify("لا يوجد ما يُتراجع عنه.", "info", 2)
+            return
+        entry = self.undo_stack.pop()
+        entry[2]()
+        self.redo_stack.append(entry)
+        self.notify(f"تراجع: {entry[0]}", "info", 3)
+
+    def redo(self) -> None:
+        if not self.redo_stack:
+            self.notify("لا يوجد ما يُعاد.", "info", 2)
+            return
+        entry = self.redo_stack.pop()
+        entry[1]()
+        self.undo_stack.append(entry)
+        self.notify(f"إعادة: {entry[0]}", "info", 3)
+
+    def refresh_members(self) -> None:
         self.build_members()
         self.build_end()
 
+    def add_member(self) -> None:
+        member = Member()
+
+        def do():
+            self.meeting.members.append(member)
+            self.refresh_members()
+
+        def undo():
+            del self.meeting.members[_position(self.meeting.members, member)]
+            self.refresh_members()
+
+        self.record("إضافة عضو", do, undo)
+
     def remove_member(self, member: Member) -> None:
-        del self.meeting.members[_position(self.meeting.members, member)]
-        self.build_members()
-        self.build_end()
+        index = _position(self.meeting.members, member)
+
+        def do():
+            del self.meeting.members[_position(self.meeting.members, member)]
+            self.refresh_members()
+
+        def undo():
+            self.meeting.members.insert(index, member)
+            self.refresh_members()
+
+        self.record("حذف عضو", do, undo, undoable_message="حُذف العضو")
 
     # --- articles ------------------------------------------------------------
 
@@ -656,9 +714,7 @@ class App:
         kebab = ui.button("", None, icon_name="more-vertical", style="flat", name=f"article-menu-{index}")
         self._on_click(kebab, lambda: self.menu(kebab, [
             ("حفظ كقالب", "star", lambda: self.save_article_template(article)),
-            ("حذف الموضوع", "delete", lambda: self.confirm(
-                "تأكيد الحذف", f"هل تريد حذف الموضوع: «{(article.title.strip() or 'بدون عنوان')[:80]}»؟",
-                "نعم، احذف", lambda: self.remove_article(article))),
+            ("حذف الموضوع", "delete", lambda: self.remove_article(article)),
         ]))
         body = ui.vbox(spacing=8, pad=(34, 4, 34, 8))
         card = ui.border(
@@ -745,10 +801,18 @@ class App:
     def add_article(self) -> None:
         article = Article()
         self.filter_text = ""  # a new topic is empty: it would be hidden by the filter
-        self.meeting.articles.append(article)
-        self.expanded.add(id(article))
-        self.build_articles()
-        self.build_tabs_if_needed()
+
+        def do():
+            self.meeting.articles.append(article)
+            self.expanded.add(id(article))
+            self.refresh_articles()
+
+        def undo():
+            self.expanded.discard(id(article))
+            del self.meeting.articles[_position(self.meeting.articles, article)]
+            self.refresh_articles()
+
+        self.record("إضافة موضوع", do, undo)
         self.switch_tab(ARTICLES)
         r.Rwidget_scroll_into_view(self.rows[id(article)]["card"])
 
@@ -756,18 +820,39 @@ class App:
         if len(self.meeting.articles) != self.tab_count:
             self._build_tabs()
 
-    def remove_article(self, article: Article) -> None:
-        del self.meeting.articles[_position(self.meeting.articles, article)]
-        self.expanded.discard(id(article))
+    def refresh_articles(self) -> None:
         self.build_articles()
+        self.build_tabs_if_needed()
+
+    def remove_article(self, article: Article) -> None:
+        index = _position(self.meeting.articles, article)
+
+        def do():
+            del self.meeting.articles[_position(self.meeting.articles, article)]
+            self.expanded.discard(id(article))
+            self.refresh_articles()
+
+        def undo():
+            self.meeting.articles.insert(index, article)
+            self.refresh_articles()
+
+        self.record("حذف موضوع", do, undo, undoable_message="حُذف الموضوع")
 
     def move_article(self, article: Article, to: int) -> None:
         articles = self.meeting.articles
         start = _position(articles, article)
         if not 0 <= to < len(articles) or to == start:
             return
-        articles.insert(to, articles.pop(start))
-        self.build_articles()
+
+        def do():
+            articles.insert(to, articles.pop(start))
+            self.build_articles()
+
+        def undo():
+            articles.insert(start, articles.pop(to))
+            self.build_articles()
+
+        self.record("نقل موضوع", do, undo)
 
     def move_focused_article(self, delta: int) -> bool:
         focused = r.Rwindow_get_focused_widget(self.window)
@@ -924,12 +1009,22 @@ class App:
             if not apply_source():
                 return
             text = serialize_table(spec)
-            if number is None:
-                article.body = append_table_to_body(article.body, text)
-            else:
-                article.body = replace_table_in_body(article.body, spec, text)
+            before = article.body
+            after = append_table_to_body(before, text) if number is None else replace_table_in_body(before, spec, text)
+
+            def do():
+                article.body = after
+                self.toggle_article(article, True)
+
+            def undo():
+                if article.body != after:  # the text was edited since: going back would lose that
+                    self.notify("لا يمكن التراجع عن الجدول: عُدّل نص الموضوع بعده.", "warning")
+                    return
+                article.body = before
+                self.toggle_article(article, True)
+
             self.close_dialog(card)
-            self.toggle_article(article, True)
+            self.record("إضافة جدول" if number is None else "تعديل جدول", do, undo)
             self.notify("تم إضافة الجدول." if number is None else "تم تحديث الجدول.", "positive")
 
         card = self.dialog(
@@ -1125,8 +1220,16 @@ class App:
         article = Article()
         article.legal_refs = template.get("legal_refs", "") or ""
         article.target = template.get("target", "") or "المجلس العلمي"
-        self.meeting.articles.append(article)
-        self.build_articles()
+
+        def do():
+            self.meeting.articles.append(article)
+            self.refresh_articles()
+
+        def undo():
+            del self.meeting.articles[_position(self.meeting.articles, article)]
+            self.refresh_articles()
+
+        self.record("إضافة موضوع من قالب", do, undo)
         self.notify(f"أُضيف موضوع من القالب: {template.get('name', '')}", "positive", 3)
 
     def ask_name(self, heading: str, note: str, suggested: str, on_name, existing=()) -> None:
@@ -1219,6 +1322,8 @@ class App:
     # --- meetings: new, open, save -------------------------------------------
 
     def replace_meeting(self, loaded: Meeting, path: Path | None) -> None:
+        self.undo_stack.clear()
+        self.redo_stack.clear()
         for attr in _MEETING_FIELDS:
             setattr(self.meeting, attr, getattr(loaded, attr))
         self.meeting.members = list(loaded.members)
@@ -1606,6 +1711,8 @@ class App:
             ("موضوع جديد", "Ctrl+N", r.R_KEY_N, False, self.add_article, True),
             ("اجتماع جديد", "Ctrl+Shift+N", r.R_KEY_N, True, self.new_meeting, True),
             ("حفظ", "Ctrl+S", r.R_KEY_S, False, self.save, True),
+            ("تراجع", "Ctrl+Z", r.R_KEY_Z, False, self.undo, bool(self.undo_stack)),
+            ("إعادة", "Ctrl+Shift+Z", r.R_KEY_Z, True, self.redo, bool(self.redo_stack)),
             ("فتح", "Ctrl+O", r.R_KEY_O, False, self.open_meeting, True),
             ("الاجتماعات الأخيرة", "Ctrl+R", r.R_KEY_R, False, self.open_recent, bool(load_recent_meetings())),
             ("فتح مجلد الاجتماع", "Ctrl+Shift+F", r.R_KEY_F, True, self.open_folder, True),
@@ -1652,6 +1759,8 @@ class App:
         if e.type != r.R_EVENT_KEY_DOWN or not e.modifiers & r.R_MOD_CTRL or self.dialogs:
             return 0
         shift = bool(e.modifiers & r.R_MOD_SHIFT)
+        if e.key == r.R_KEY_Z and self.is_typing():
+            return 0  # the field has its own undo
         # run after the event: an action may rebuild what has the focus
         if e.key == r.R_KEY_P and shift:
             ui.post(self.command_palette)

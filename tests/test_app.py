@@ -366,6 +366,44 @@ app.remove_article(two)
 frames()
 check("deleting the second of two equal topics keeps the first", len(meeting.articles) == 1 and meeting.articles[0] is one)
 
+# --- undo of what changes the structure
+for leftover in list(app.dialogs):
+    app.close_dialog(leftover)
+frames()
+app.reset_blank()
+app.add_member()
+app.meeting.members[0].name = "عضو"
+app.add_article()
+app.meeting.articles[0].title = "موضوع"
+app.add_article()
+frames()
+first, second = meeting.articles
+app.remove_article(first)
+check("a deleted topic is gone at once, without a question", meeting.articles == [second] and not app.dialogs, (len(meeting.articles), app.dialogs))
+check("with a message that offers to undo", "حُذف" in r.Rtoast_get_text(app.toast), r.Rtoast_get_text(app.toast))
+app.undo()
+check("undo brings the topic back where it was, as it was", meeting.articles == [first, second] and first.title == "موضوع", meeting.articles)
+app.redo()
+check("redo deletes it again", meeting.articles == [second])
+app.toast_action(app.toast)  # the button of the message
+check("the button of the message undoes it", meeting.articles == [first, second])
+app.remove_member(meeting.members[0])
+check("a deleted member is gone", not meeting.members)
+app.switch_tab(appmodule.ARTICLES); frames()
+r.Rwidget_focus(find("add-article")); frames()
+key(r.R_KEY_Z, r.R_MOD_CTRL)
+check("Ctrl+Z puts the member back", [m.name for m in meeting.members] == ["عضو"], meeting.members)
+app.move_article(first, 1)
+app.undo()
+check("a move is undone", meeting.articles == [first, second])
+app.undo(); app.undo(); app.undo(); app.undo(); app.undo()
+check("everything can be taken back", not meeting.articles and not meeting.members, (meeting.articles, meeting.members))
+app.undo()
+check("and nothing more", not app.undo_stack)
+app.add_article()
+app.reset_blank()
+check("a new meeting starts with no history", not app.undo_stack and not app.redo_stack)
+
 # --- underlines while typing, and the menu of a right click
 def right_click_before_caret(name):
     """Right click on the word just typed: it is to the right of the caret in Arabic."""
