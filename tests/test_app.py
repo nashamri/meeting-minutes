@@ -157,6 +157,13 @@ check("an older time is shown as it was", app.time_text() == "الثانية ع�
 check("and does not stop a save", "time" not in app.blocking_problems() and "نص حر" in r.Rlabel_get_text(app.marks["time"]["note"]))
 meeting.time, meeting.time_digital = saved
 app.build_front()
+# code of an article that the app does not edit (a helper such as hl) survives a save and a read
+import typst_io
+helper = '#let hl(color, body) = highlight(fill: color)[#body]'
+page = typst_io._render_article(typst_io.Article(title="t", body="x hl(yellow, 1)", extra=helper))
+check("an article keeps its own helper when written", helper in page and page.index(helper) < page.index("#let title"))
+check("and finds it again when read", typst_io._extract_extra(page) == helper, typst_io._extract_extra(page))
+check("an ordinary article has none", typst_io._extract_extra(typst_io._render_article(typst_io.Article(title="t"))) == "")
 click("add-member")
 type_into("member-0", "د. سارة")
 check("member typed", [m.name for m in meeting.members] == ["د. سارة"], meeting.members)

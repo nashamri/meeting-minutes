@@ -20,6 +20,8 @@ class Article:
     decision: str = ""
     legal_refs: str = ""
     target: str = "المجلس العلمي"
+    # code of the file that the app does not edit (a helper such as #let hl, other imports), written back as it was
+    extra: str = ""
 
 
 @dataclass

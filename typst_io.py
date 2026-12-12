@@ -72,7 +72,8 @@ def _render_article(article: Article) -> str:
         '#import "../lib/topics.typ": topic\n'
         '#import "../lib/constants.typ": light-accent-color\n'
         "\n"
-        f"#let title = [\n{article.title or ''}\n]\n"
+        + (f"{article.extra.strip()}\n\n" if (article.extra or "").strip() else "")
+        + f"#let title = [\n{article.title or ''}\n]\n"
         "\n"
         f"#let body = [\n{article.body or ''}\n]\n"
         "\n"
@@ -242,6 +243,29 @@ def _extract_content_let(source: str, name: str) -> str:
     return source[start:end].strip()
 
 
+_STANDARD_LINES = (
+    '#import "../lib/topics.typ": topic',
+    '#import "../lib/constants.typ": light-accent-color',
+    "#topic(title, body, decision, articles, target)",
+)
+
+
+def _extract_extra(text: str) -> str:
+    """What an article file holds beyond what the app writes itself (a #let hl, other imports):
+    the file without its five fields, its two usual imports and the call of topic."""
+    spans = []
+    for name in ("title", "body", "decision", "articles", "target"):
+        m = re.search(rf"#let\s+{name}\s*=\s*\[", text)
+        if m:
+            end = _find_matching_bracket(text, m.end())
+            if end is not None:
+                spans.append((m.start(), end + 1))
+    for start, end in sorted(spans, reverse=True):
+        text = text[:start] + text[end:]
+    lines = [line for line in text.splitlines() if line.strip() not in _STANDARD_LINES]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip("\n")
+
+
 _MEMBER_ROW_RE = re.compile(
     r"\[\d+\]\s*,\s*"
     r"\[([^\]]*)\]\s*,\s*"
@@ -380,6 +404,7 @@ def read_meeting(src_dir: Path) -> Meeting:
                 decision=_extract_content_let(text, "decision"),
                 legal_refs=_extract_content_let(text, "articles"),
                 target=target,
+                extra=_extract_extra(text),
             )
         )
 
