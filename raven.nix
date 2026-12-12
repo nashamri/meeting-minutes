@@ -6,7 +6,7 @@ pkgs.stdenv.mkDerivation {
   version = "0.3.1";
   # the pin is shared with packaging/windows/build.sh
   src = pkgs.fetchFromGitHub (pkgs.lib.importJSON ./packaging/raven.json);
-  patches = [ ./patches/raven-arabic.patch ./patches/raven-harfbuzz.patch ./patches/raven-wrap.patch ./patches/raven-zspell.patch ];
+  patches = [ ./patches/raven-arabic.patch ./patches/raven-harfbuzz.patch ./patches/raven-wrap.patch ./patches/raven-zspell.patch ./patches/raven-datepick.patch ];
   nativeBuildInputs = [ pkgs.cmake pkgs.ninja pkgs.pkg-config ];
   buildInputs = [ pkgs.libx11 pkgs.vulkan-headers pkgs.harfbuzz ];
   cmakeFlags = [

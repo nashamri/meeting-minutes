@@ -434,7 +434,7 @@ class App:
         committee = ui.combo(self.known_committees(), m.name, set_name, editable=True, name="committee")
         year = ui.text_input(m.academic_year, set_year, name="year", placeholder="مثال: 1448هـ")
         number = ui.text_input(m.number_num, set_number, name="number")
-        picker = ui.date_picker(picked_date, tuple(map(int, iso.split("-"))) if iso else None, width=140)
+        picker = ui.date_picker(picked_date, tuple(map(int, iso.split("-"))) if iso else None, width=140, name="datepick")
         ui.add(page, ui.hbox(
             field("name", "اسم المجلس / اللجنة", committee, fill=3),
             field("year", "السنة الأكاديمية", year, fill=1),

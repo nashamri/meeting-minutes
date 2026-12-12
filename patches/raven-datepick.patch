@@ -1,0 +1,21 @@
+diff --git a/src/widgets/date_picker.c b/src/widgets/date_picker.c
+index f32ce7a2..87e81667 100644
+--- a/src/widgets/date_picker.c
++++ b/src/widgets/date_picker.c
+@@ -791,6 +791,16 @@ static void rvn_calendar_pick(rvn_widget_t* widget, int year, int month, int day
+ 	if (!rvn_date_picker_is_range(calendar->picker)) {
+ 		/* close first: the callback may open something else, or delete the picker */
+ 		if (widget->window) rvn_window_close_popup(widget->window, widget);
++		{
++			rvn_date_picker_t* field = (rvn_date_picker_t*)picker;
++			if (field->year == year && field->month == month && field->day == day) {
++				/* the day it already shows, chosen: the application is told all the same (it may have started from today with no date) */
++				if (!rvn_date_picker_allows(field, year, month, day)) return;
++				if (field->callback) field->callback(picker->id, year, month, day, field->user_data);
++				if (rvn_widget_alive(picker)) rvn_widget_fire_action(picker);
++				return;
++			}
++		}
+ 		rvn_date_picker_set(picker, year, month, day, R_TRUE);
+ 		return;
+ 	}

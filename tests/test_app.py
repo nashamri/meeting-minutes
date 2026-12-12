@@ -93,6 +93,14 @@ meeting = app.meeting
 
 # --- front matter
 check("starts clean", not app.is_dirty())
+# the picker starts on today: choosing today must still fill the empty field
+check("the date starts empty", meeting.date == "", meeting.date)
+click("datepick")
+key(r.R_KEY_ENTER)
+until(lambda: meeting.date != "", 3)
+check("choosing today in the picker fills the date", meeting.date == logic._date_to_display(time.strftime("%Y-%m-%d")), meeting.date)
+meeting.date = ""
+r.Rtext_input_set_text(find("date"), "")
 r.Rcombo_box_set_text(find("committee"), "لجنة الاختبار")
 meeting.name = "لجنة الاختبار"
 type_into("number", "7")

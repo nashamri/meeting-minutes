@@ -29,6 +29,7 @@ packaging/linux/build.sh     # dist/meeting-minutes-x86_64.AppImage, built on Li
 | `patches/raven-harfbuzz.patch` | HarfBuzz shaping, on top of the first |
 | `patches/raven-wrap.patch` | right-to-left lines wrap at their width as drawn |
 | `patches/raven-zspell.patch` | a spell checker of the application; underlines under Arabic |
+| `patches/raven-datepick.patch` | choosing the day the date picker already shows still tells the application |
 
 ## The Raven patches
 
