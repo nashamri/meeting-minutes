@@ -87,8 +87,8 @@ def open_settings_dialog(app) -> None:
             ui.post(app.restyle)
 
     config = Path(app.info["config_path"])
-    card = app.dialog(
-        "الإعدادات",
+    # the fields scroll when the window is too short for them; the buttons stay in view
+    fields = ui.vbox(
         app.muted("مجلد الاجتماعات"),
         ui.hbox(root, ui.button("", browse, icon_name="open", style="flat", tooltip="تصفّح")),
         app.muted("الموقع الافتراضي لحفظ المحاضر الجديدة. لن تُنقل المحاضر الموجودة."),
@@ -106,9 +106,14 @@ def open_settings_dialog(app) -> None:
             ui.button("", lambda: config_editor(app), icon_name="edit", style="flat", tooltip="تحرير داخل التطبيق", name="edit-config"),
             ui.button("", lambda: app.open_external(config), icon_name="external-link", style="flat", tooltip="فتح في المحرر الافتراضي"),
         ),
+        spacing=10,
+    )
+    card = app.dialog(
+        "الإعدادات",
+        ui.scroll(fields, fill=1),
         app.buttons_row(ui.button("إلغاء", lambda: app.close_dialog(card), style="flat"),
-                         ui.button("حفظ", save, style="primary", name="settings-save")),
-        width=580,
+                        ui.button("حفظ", save, style="primary", name="settings-save")),
+        width=580, height=min(820, app.window_size()[1] - 60),
     )
 
 def config_editor(app) -> None:
