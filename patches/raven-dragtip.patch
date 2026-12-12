@@ -1,0 +1,15 @@
+diff --git a/src/widget/window.c b/src/widget/window.c
+--- a/src/widget/window.c
++++ b/src/widget/window.c
+@@ -1878,8 +1878,11 @@
+ 	size = RVN_THEME_METRIC_OF(theme, R_METRIC_FONT_SIZE);
+ 	font = rvn_font_resolve(R_INVALID_ID);
+ 	width = (font ? rvn_text_width(font, size, label, -1) : 80.0f) + 20.0f;
++	/* beside the pointer: on the side the text reads from (the left in a right-to-left window), or where it fits */
+ 	x = window->mouse_x + 14.0f;
+ 	y = window->mouse_y + 10.0f;
++	if ((window->root && rvn_widget_is_rtl(window->root)) || x + width > rvn_window_size(window).x) x = window->mouse_x - 14.0f - width;
++	if (x < 0.0f) x = 0.0f;
+ 	rvn_paint_shadow(painter, rvn_rect(x, y, width, size + 12.0f), 6.0f, 12.0f, rvn_color_fade(RVN_THEME_COLOR_OF(theme, R_COLOR_SHADOW), 0.6f));
+ 	rvn_paint_box(painter, rvn_rect(x, y, width, size + 12.0f), 6.0f, RVN_THEME_COLOR_OF(theme, R_COLOR_POPUP),
+ 		1.0f, RVN_THEME_COLOR_OF(theme, window->drop_accepted ? R_COLOR_ACCENT : R_COLOR_POPUP_BORDER));

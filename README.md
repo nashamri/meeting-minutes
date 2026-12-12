@@ -30,6 +30,7 @@ packaging/linux/build.sh     # dist/meeting-minutes-x86_64.AppImage, built on Li
 | `patches/raven-wrap.patch` | right-to-left lines wrap at their width as drawn |
 | `patches/raven-zspell.patch` | a spell checker of the application; underlines under Arabic |
 | `patches/raven-datepick.patch` | choosing the day the date picker already shows still tells the application |
+| `patches/raven-dragtip.patch` | the label of a drag is beside the pointer on the side the text reads from, and inside the window |
 | `patches/raven-pdflinks.patch` | a click on a link of the PDF viewer opens the address or goes to the page |
 | `patches/raven-scrollbars.patch` | the bars of a scroll box can be pressed where they cover a field or a button |
 
