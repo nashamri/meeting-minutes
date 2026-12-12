@@ -206,6 +206,20 @@ check("the editor shows a marker instead", "⟦جدول 1⟧" in shown and "#tab
 r.Rtext_editor_set_cursor(find("body-0"), 0, 0)
 type_into("body-0", "مقدمة ")
 check("editing keeps the table", article.body.startswith("مقدمة ") and "[خلية]" in article.body, article.body)
+# the table editor: widths of the view, and the height of the cells
+click("edit-table-0-0")
+before = r.Rwidget_get_rect(find("cell-0"))
+click("wider-0")
+after = r.Rwidget_get_rect(find("cell-0"))
+check("a column is made wider with its +", after[2] > before[2] + 20, (before, after))
+click("narrower-0")
+click("narrower-0")
+narrow = r.Rwidget_get_rect(find("cell-0"))
+check("and narrower with its -, down to a minimum", narrow[2] < after[2] and narrow[2] >= 90, (after, narrow))
+click("rows-tall")
+check("the height of the cells can be changed", find("rows-tall") != r.R_INVALID_ID and find("cell-0") != r.R_INVALID_ID)
+click("table-save")
+check("changing the view does not change the table", article.body.count("[خلية]") == 1 and "#table(" in article.body, article.body)
 
 # --- order
 click("add-article")

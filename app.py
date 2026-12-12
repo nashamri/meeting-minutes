@@ -991,37 +991,89 @@ class App:
         holder = ui.vbox(spacing=8, fill=1)
         tabs = ui.hbox(spacing=4)
 
-        def column_weights():
-            weights = []
-            for item in columns_to_css(spec.prelude_args, spec.columns).split():
-                if item.endswith("fr"):
-                    weights.append(float(item[:-2]))
-                else:
-                    weights.append(1.0 if item == "auto" else 0.4)
-            return (weights + [1.0] * spec.columns)[: spec.columns]
+        # the widths of the view (not the table's): from what the columns hold, then as the person sets them
+        state["widths"] = None
+        state["rows"] = "normal"
+        ROW_LINES = {"compact": 2, "normal": 6, "tall": 16}
+        MIN_WIDTH, MAX_WIDTH, STEP = 100, 380, 40
+
+        def content_widths():
+            widths = []
+            for column in range(spec.columns):
+                longest = 0
+                position = 0
+                for item in spec.cells:
+                    span = max(1, min(item.colspan, spec.columns))
+                    if position % spec.columns == column and span == 1:
+                        longest = max(longest, max((len(line) for line in item.content.split("\n")), default=0))
+                    position += span
+                widths.append(max(MIN_WIDTH, min(MAX_WIDTH, longest * 8 + 36)))
+            available = width - 150
+            total = sum(widths)
+            if total < available:  # a small table fills the dialog
+                widths = [round(w * min(1.6, available / total)) for w in widths]
+            elif total > available:  # a wide one gives up what its columns have beyond the minimum
+                spare = sum(w - MIN_WIDTH for w in widths)
+                cut = min(1.0, (total - available) / spare) if spare else 0.0
+                widths = [round(w - (w - MIN_WIDTH) * cut) for w in widths]
+            return widths
+
+        def column_widths():
+            if state["widths"] is None or len(state["widths"]) != spec.columns:
+                old = state["widths"] or []
+                fresh = content_widths()
+                state["widths"] = (old + fresh[len(old):])[: spec.columns]
+            return state["widths"]
+
+        def widen(column, delta):
+            widths = column_widths()
+            widths[column] = max(MIN_WIDTH, min(900, widths[column] + delta))
+            show_grid()
 
         def show_grid():
             ui.clear(holder)
+            widths = column_widths()
             table = ui.grid()
+            # the first row of the grid: a width control over each column
+            for column, column_width in enumerate(widths):
+                ui.cell(table, ui.hbox(
+                    ui.button("", lambda c=column: widen(c, -STEP), icon_name="remove", style="flat", tooltip="أضيق", name=f"narrower-{column}"),
+                    ui.spacer(),
+                    self.muted(str(column + 1)),
+                    ui.spacer(),
+                    ui.button("", lambda c=column: widen(c, STEP), icon_name="add", style="flat", tooltip="أعرض", name=f"wider-{column}"),
+                    spacing=0, width=column_width,
+                ), column, 0)
             column = row = 0
-            per_row = max(10, (width - 120) // (8 * max(1, spec.columns)))
             for index, item in enumerate(spec.cells):
                 span = max(1, min(item.colspan, spec.columns))
                 if column + span > spec.columns:
                     column, row = 0, row + 1
+                cell_width = sum(widths[column: column + span]) + 8 * (span - 1)
                 ui.cell(table, ui.editor(item.content, lambda t, i=index: setattr(spec.cells[i], "content", t),
-                                         min_rows=1, max_rows=6, chars_per_row=per_row, name=f"cell-{index}"),
-                        column, row, span)
+                                         min_rows=1, max_rows=ROW_LINES[state["rows"]],
+                                         chars_per_row=max(8, (cell_width - 28) // 8), width=cell_width, name=f"cell-{index}"),
+                        column, row + 1, span)
                 column += span
-            for index, weight in enumerate(column_weights()):
-                r.Rgrid_set_column_fill(table, index, weight)
-            ui.add(holder, ui.scroll(table, fill=1))
+            scroller = ui.scroll(table, fill=1)
+            r.Rscroll_box_set_scroll_both(scroller, True)
+            ui.post(lambda: r.Rscroll_box_set_offset(scroller, 1.0e6, 0.0) if r.Rwidget_is_valid(scroller) else None)  # opens at the first column, on the right
+            ui.add(holder, scroller)
             changes = [("صف +", "add", add_row), ("صف -", "remove", remove_row),
                        ("عمود +", "add", add_column), ("عمود -", "remove", remove_column)]
+
+            def set_rows(mode):
+                state["rows"] = mode
+                show_grid()
+
+            heights = [self.muted("ارتفاع الخلايا:")]
+            for mode, text in (("compact", "مضغوط"), ("normal", "عادي"), ("tall", "مرتفع")):
+                heights.append(ui.button(text, lambda m=mode: set_rows(m), style="primary" if state["rows"] == mode else "flat",
+                                         name=f"rows-{mode}"))
             ui.add(holder, ui.hbox(*[
                 ui.button(text, lambda f=function: (f(spec), show_grid()), icon_name=icon_name)
                 for text, icon_name, function in changes
-            ]))
+            ], ui.spacer(), *heights))
 
         def show_source():
             ui.clear(holder)
