@@ -1133,6 +1133,8 @@ class App:
                 state["widths"] = (old + fresh[len(old):])[: spec.columns]
             return state["widths"]
 
+        GAP = 14  # between columns and between rows: the handles are in it, so they are on the edges
+
         def show_grid():
             # the grid is made again at every change: the view stays where it was
             kept = None
@@ -1143,40 +1145,44 @@ class App:
             widths = column_widths()
             ltr = spec.lang not in ("", "ar")  # a table in English reads from the left
             table = ui.grid()
+            r.Rpanel_set_spacing(table, 0.0)  # the gaps are made below, with the handles in them
             if ltr:
                 r.Rwidget_set_direction(table, r.R_DIRECTION_LTR)
-            # the first row of the grid: its number and a handle to drag its width, over each column
-            by_column = {c: [] for c in range(len(widths))}
+            bar = (0.5, 0.5, 0.5, 0.55)
+            # column handles: the first row of the grid has the number of each column and a handle in the gap after it
+            by_column = {c: [] for c in range(len(widths))}  # (widget, what it is wider than the column)
             by_row: dict[int, list[int]] = {}
             ui.cell(table, ui.spacer(width=34, fill=0), 0, 0)  # the column of the row handles
             for column, column_width in enumerate(widths):
-                grip = ui.border(ui.border(ui.spacer(), padding=0, radius=2, background=(0.5, 0.5, 0.5, 0.55), width=4, height=22,
+                grip = ui.border(ui.border(ui.spacer(), padding=0, radius=2, background=bar, width=4, height=22,
                                            halign=r.R_HALIGN_CENTER, valign=r.R_VALIGN_CENTER),
-                                 padding=0, radius=0, width=14, name=f"grip-{column}")
+                                 padding=0, radius=0, width=GAP, name=f"grip-{column}")
                 r.Rwidget_set_cursor(grip, r.R_CURSOR_RESIZE_H)
 
                 def on_grip(event, c=column):
                     if event.type == r.R_EVENT_MOUSE_DOWN and event.button == r.R_MOUSE_LEFT:
                         def set_width(value, c=c):
                             state["widths"][c] = max(MIN_WIDTH, min(900, round(value)))
-                            for widget in by_column[c]:
+                            for widget, extra in by_column[c]:
                                 if r.Rwidget_is_valid(widget):
                                     _x, _y, _w, height = r.Rwidget_get_rect(widget)
-                                    r.Rwidget_set_size(widget, float(state["widths"][c]), max(1.0, height))
+                                    r.Rwidget_set_size(widget, float(state["widths"][c] + extra), max(1.0, height))
                         self.column_drag = {"axis": "x", "sign": 1 if ltr else -1, "start": event.x, "size": state["widths"][c], "set": set_width, "done": show_grid}
                         return True
                     return False
 
                 ui.on_event(grip, on_grip)
-                head = ui.hbox(ui.spacer(), self.muted(str(column + 1)), ui.spacer(), grip, spacing=0, width=column_width)
-                by_column[column].append(head)
+                head = ui.hbox(ui.spacer(), self.muted(str(column + 1)), ui.spacer(), grip, spacing=0, width=column_width + GAP)
+                by_column[column].append((head, GAP))
                 ui.cell(table, head, column + 1, 0)
+            ui.cell(table, ui.spacer(height=GAP, fill=0), 1, 1)  # between the numbers and the first row
+            # the rows of the table are every other row of the grid: the ones between hold the row handles
             column = row = 0
             for index, item in enumerate(spec.cells):
                 span = max(1, min(item.colspan, spec.columns))
                 if column + span > spec.columns:
                     column, row = 0, row + 1
-                cell_width = sum(widths[column: column + span]) + 8 * (span - 1)
+                cell_width = sum(widths[column: column + span]) + GAP * (span - 1)
                 manual = state["heights"].get(row)
                 extra = {"grow": False, "height": float(manual)} if manual else {}
                 editor = ui.editor(item.content, lambda t, i=index: setattr(spec.cells[i], "content", t),
@@ -1185,14 +1191,15 @@ class App:
                 if ltr:
                     r.Rwidget_set_direction(editor, r.R_DIRECTION_LTR)
                 if span == 1:
-                    by_column[column].append(editor)
+                    by_column[column].append((editor, 0))
                 by_row.setdefault(row, []).append(editor)
-                ui.cell(table, editor, column + 1, row + 1, span)
+                r.Rslot_set_halign(editor, r.R_HALIGN_LEFT)  # at the start of its column: the gap with the handle is after it
+                ui.cell(table, editor, column + 1, 2 + row * 2, span)
                 column += span
             for number in sorted(by_row):
-                grip = ui.border(ui.border(ui.spacer(), padding=0, radius=2, background=(0.5, 0.5, 0.5, 0.55), width=22, height=4,
+                grip = ui.border(ui.border(ui.spacer(), padding=0, radius=2, background=bar, width=22, height=4,
                                            halign=r.R_HALIGN_CENTER, valign=r.R_VALIGN_CENTER),
-                                 padding=0, radius=0, height=14, valign=r.R_VALIGN_BOTTOM, name=f"rowgrip-{number}")
+                                 padding=0, radius=0, height=GAP, name=f"rowgrip-{number}")
                 r.Rwidget_set_cursor(grip, r.R_CURSOR_RESIZE_V)
 
                 def on_row_grip(event, n=number):
@@ -1209,7 +1216,8 @@ class App:
                     return False
 
                 ui.on_event(grip, on_row_grip)
-                ui.cell(table, ui.vbox(self.muted(str(number + 1)), ui.spacer(), grip, spacing=0), 0, number + 1)
+                ui.cell(table, self.muted(str(number + 1), valign=r.R_VALIGN_TOP), 0, 2 + number * 2)
+                ui.cell(table, grip, 0, 3 + number * 2)
             scroller = ui.scroll(table, fill=1)
             r.Rscroll_box_set_scroll_both(scroller, True)
             state["scroller"] = scroller
