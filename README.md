@@ -46,6 +46,8 @@ Hunspell and PDFium libraries; the Nix files show the details.
 
 ```sh
 tests/run.sh    # drives the app offscreen with a throwaway home folder, and checks that typing moves no letter
+tests/smoke_package.sh dist/meeting-minutes-x86_64.AppImage   # starts a built AppImage offscreen and uses what it ships
+tests/check_windows_zip.sh dist/meeting-minutes-windows.zip       # checks that the Windows package has all its files
 ```
 
 ## The Raven patches

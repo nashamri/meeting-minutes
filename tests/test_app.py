@@ -924,6 +924,26 @@ app.reset_blank()
 app.apply_article_template({"name": "قالب بلا جهة", "legal_refs": "", "target": ""})
 check("a template without a party gives a topic without one", meeting.articles[-1].target == "", meeting.articles[-1].target)
 
+# --- the new-meeting dialog in a short window with many templates
+for number in range(12):
+    main.add_meeting_template(f"قالب {number}", committee="ج", academic_year="1", approval_text="", time_digital="", members=[])
+r.Rwindow_set_size(app.window, 700, 520)
+frames(4)
+app._watch_size()
+app.new_meeting()
+frames(4)
+new_card = app.dialogs[-1]
+card_rect = r.Rwidget_get_rect(new_card)
+cancel_rect = r.Rwidget_get_rect(find("new-cancel"))
+check("the new-meeting dialog fits a short window, with its button inside",
+      card_rect[3] <= 520 and cancel_rect[1] + cancel_rect[3] <= card_rect[1] + card_rect[3] + 1, (card_rect, cancel_rect))
+for leftover in list(app.dialogs):
+    app.close_dialog(leftover)
+for number in range(12):
+    main.remove_meeting_template(f"قالب {number}")
+r.Rwindow_set_size(app.window, 1000, 760)
+frames(4)
+
 r.Rshutdown()
 print(f"{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

@@ -5,4 +5,5 @@ export HUNSPELL_LIBRARY="$here/usr/app/libhunspell.so"
 export RAVEN_PDFIUM="$here/usr/app/libpdfium.so"
 export PYTHONPATH="$here/usr/raven:$here/usr/site-packages:$here/usr/app"
 export PYTHONHOME="$here/usr/python"
-exec "$here/usr/python/bin/python3.12" -X utf8 -W ignore::SyntaxWarning -B "$here/usr/app/main.py" "$@"
+# MEETING_MINUTES_ENTRY: another script to run with the same Python and libraries (the smoke test of the package)
+exec "$here/usr/python/bin/python3.12" -X utf8 -W ignore::SyntaxWarning -B "${MEETING_MINUTES_ENTRY:-$here/usr/app/main.py}" "$@"

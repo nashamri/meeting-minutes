@@ -1348,8 +1348,11 @@ class App:
                 ui.button(template.get("name") or "(بدون اسم)", lambda t=template: start(t), icon_name="copy", style="flat", fill=1),
                 ui.button("", lambda t=template: forget(t), icon_name="delete", style="flat", tooltip="حذف القالب"),
             ))
-        card = self.dialog("إنشاء اجتماع جديد", rows,
-                           self.buttons_row(ui.button("إلغاء", lambda: self.close_dialog(card), style="flat")))
+        # the list scrolls when the window is shorter than the templates need; the cancel button stays in view
+        wanted = 170 + 42 * len(templates) + (60 if dirty else 0)
+        card = self.dialog("إنشاء اجتماع جديد", ui.scroll(rows, fill=1),
+                           self.buttons_row(ui.button("إلغاء", lambda: self.close_dialog(card), style="flat", name="new-cancel")),
+                           height=min(wanted, self.window_size()[1] - 60))
 
     def apply_meeting_template(self, template: dict) -> None:
         meeting = Meeting()
