@@ -36,6 +36,14 @@ FONT_LABELS = {
     "Almudid": "Almudid",
     "Sakkal Majalla": "Sakkal Majalla",
 }
+# The font of the app itself: key -> (label, regular, bold), the files relative to assets/.
+UI_FONTS = {
+    "plex": ("IBM Plex Sans Arabic", "ui_fonts/IBMPlexSansArabic-Regular.ttf", "ui_fonts/IBMPlexSansArabic-SemiBold.ttf"),
+    "noto-sans": ("Noto Sans Arabic", "ui_fonts/NotoSansArabic-Regular.ttf", "ui_fonts/NotoSansArabic-SemiBold.ttf"),
+    "noto-naskh": ("Noto Naskh Arabic", "ui_fonts/NotoNaskhArabic-Regular.ttf", "ui_fonts/NotoNaskhArabic-SemiBold.ttf"),
+    "calibri": ("Calibri", "typst_fonts/Calibri_Regular.ttf", "typst_fonts/Calibri_Bold.ttf"),
+}
+DEFAULT_UI_FONT = "plex"
 DEFAULT_FONT = "Adobe"
 DEFAULT_TITLE_FONT = "Sultan_medium/ghayaty2020"
 MIN_FONT_SIZE = 8
@@ -75,6 +83,19 @@ def save_theme(theme: str) -> None:
         raise ValueError(f"Invalid theme {theme!r}; expected one of {VALID_THEMES}")
     data = _load_config()
     data["theme"] = theme
+    _save_config(data)
+
+
+def load_ui_font() -> str:
+    font = _load_config().get("ui_font")
+    return font if font in UI_FONTS else DEFAULT_UI_FONT
+
+
+def save_ui_font(font: str) -> None:
+    if font not in UI_FONTS:
+        raise ValueError(f"Invalid UI font {font!r}; expected one of {tuple(UI_FONTS)}")
+    data = _load_config()
+    data["ui_font"] = font
     _save_config(data)
 
 

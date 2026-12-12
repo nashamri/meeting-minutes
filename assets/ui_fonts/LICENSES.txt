@@ -6,3 +6,7 @@ DejaVuSans.ttf
   Copyright Bitstream, Inc. (Bitstream Vera), DejaVu changes in the public domain,
   Arev glyphs copyright Tavmjong Bah. Free to use and redistribute:
   https://dejavu-fonts.github.io/License.html
+
+NotoSansArabic-*.ttf, NotoNaskhArabic-*.ttf
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic).
+  SIL Open Font License 1.1: https://openfontlicense.org

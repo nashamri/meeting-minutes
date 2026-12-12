@@ -441,6 +441,21 @@ check("undo brings it back to the minutes", not a2.withdrawn and find("withdrawn
 check("a hand-commented include with spaces is read", typst_io._extract_article_includes('#include "articles/a.typ"\n  //   #include "articles/b.typ"\n') == [("a.typ", False), ("b.typ", True)])
 check("and counts all three again after undo", (app._periodic(), app.tab_count)[1] == 3, app.tab_count)
 
+# --- the font of the app
+check("the font of the app is Plex by default", main.load_ui_font() == "plex")
+for font_key in main.UI_FONTS:
+    main.save_ui_font(font_key)
+    app.restyle()
+    frames()
+    check(f"the {font_key} font loads and is used", app.font != r.R_INVALID_ID and app.bold != r.R_INVALID_ID and all((appmodule._ASSETS / f).is_file() for f in main.UI_FONTS[font_key][1:]), font_key)
+main.save_ui_font("plex")
+app.restyle()
+try:
+    main.save_ui_font("comic")
+    check("an unknown font is refused", False)
+except ValueError:
+    check("an unknown font is refused", True)
+
 # --- the look of the controls
 check("the look is flat by default", main.load_look() == "flat" and r.Rlook_get() in (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))
 for chosen, expected in (("glass", (r.R_LOOK_RAVEN_GLASS_DARK, r.R_LOOK_RAVEN_GLASS_LIGHT)), ("native", (r.R_LOOK_NATIVE_DARK, r.R_LOOK_NATIVE_LIGHT)), ("flat", (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))):

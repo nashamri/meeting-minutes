@@ -41,6 +41,9 @@ from main import (
     load_recent_meetings,
     load_theme,
     load_look,
+    load_ui_font,
+    save_ui_font,
+    UI_FONTS,
     load_title_font,
     load_title_size,
     load_update_last_seen,
@@ -165,17 +168,20 @@ class App:
             threading.Thread(target=self._check_for_update, daemon=True).start()
 
     def _load_fonts(self) -> None:
-        regular = _ASSETS / "ui_fonts" / "IBMPlexSansArabic-Regular.ttf"
-        bold = _ASSETS / "ui_fonts" / "IBMPlexSansArabic-SemiBold.ttf"
-        # symbols Plex does not have, such as the brackets of the table markers
-        symbols = _ASSETS / "ui_fonts" / "DejaVuSans.ttf"
+        _label, regular_file, bold_file = UI_FONTS[load_ui_font()]
+        regular, bold = _ASSETS / regular_file, _ASSETS / bold_file
         self.font = r.Rfont_create_from_file(str(regular))
         if self.font == r.R_INVALID_ID:
             sys.exit(f"cannot load the font {regular}")
         r.Rfont_set_fallback(self.font, r.Rfont_get_default())
-        r.Rfont_set_fallback(r.Rfont_get_default(), r.Rfont_create_from_file(str(symbols)))
+        if not getattr(self, "symbols_loaded", False):
+            # symbols the fonts do not have, such as the brackets of the table markers
+            r.Rfont_set_fallback(r.Rfont_get_default(), r.Rfont_create_from_file(str(_ASSETS / "ui_fonts" / "DejaVuSans.ttf")))
+            self.symbols_loaded = True
         r.Rfont_set_fallback(r.Rfont_get_monospace(), self.font)
         self.bold = r.Rfont_create_from_file(str(bold))
+        if self.bold == r.R_INVALID_ID:
+            self.bold = self.font
 
     def _set_icon(self) -> None:
         png = _ASSETS / "meeting-minutes.png"
@@ -1954,6 +1960,7 @@ class App:
         self.restyle()
 
     def restyle(self) -> None:
+        self._load_fonts()  # the font of the app may have changed
         self._apply_theme()
         # colors given to widgets are read when they are made: make them again
         tab = self.active_tab
@@ -1971,10 +1978,13 @@ class App:
     def open_settings(self) -> None:
         labels = list(FONT_LABELS.values())
         keys = {label: key for key, label in FONT_LABELS.items()}
+        ui_font_labels = {key: spec[0] for key, spec in UI_FONTS.items()}
+        ui_font_keys = {label: key for key, label in ui_font_labels.items()}
         looks = {"flat": "مسطّح", "glass": "زجاجي", "native": "حسب النظام"}
         look_keys = {text: key for key, text in looks.items()}
         state = {"font": load_font(), "title_font": load_title_font()}
         state["look"] = load_look()
+        state["ui_font"] = load_ui_font()
         root = ui.text_input(str(load_meetings_root()), fill=1, name="settings-root")
 
         def browse():
@@ -2009,7 +2019,8 @@ class App:
             save_title_font(state["title_font"])
             save_font_size(clamp(body_size, DEFAULT_FONT_SIZE))
             save_title_size(clamp(title_size, DEFAULT_TITLE_SIZE))
-            look_changed = state["look"] != load_look()
+            look_changed = state["look"] != load_look() or state["ui_font"] != load_ui_font()
+            save_ui_font(state["ui_font"])
             save_look(state["look"])
             self.notify("تم حفظ الإعدادات.", "positive")
             self.close_dialog(card)
@@ -2025,6 +2036,8 @@ class App:
             self.muted("المظهر"),
             ui.combo(list(looks.values()), looks[state["look"]], lambda t: state.update(look=look_keys.get(t, state["look"])), name="settings-look"),
             self.muted("مسطّح: بسيط وكثيف للعمل. زجاجي: أزرار وحقول شفافة مستديرة. حسب النظام: مظهر ويندوز أو ماك أو جنوم."),
+            self.muted("خط الواجهة"),
+            ui.combo(list(ui_font_labels.values()), ui_font_labels[state["ui_font"]], lambda t: state.update(ui_font=ui_font_keys.get(t, state["ui_font"])), name="settings-ui-font"),
             self.muted("خط النص"), body_row,
             self.muted("خط عناوين المواضيع"), title_row,
             self.muted("تُطبَّق الخطوط والأحجام عند حفظ المحضر التالي."),
