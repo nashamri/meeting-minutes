@@ -216,6 +216,36 @@ opened_before = len(app.dialogs)
 app.edit_table_at_cursor(article, editor)
 check("the table under the cursor is opened for editing", len(app.dialogs) == opened_before + 1)
 click("table-save")
+# cells that are only text are shown without their code
+import typst_tables as _tt
+for code, expected in (('"1"', ("plain", "1")), ('strong("#")', ("strong", "#")), ('"A" + linebreak() + "B"', ("plain", "A\nB")),
+                       ('"say \\"hi\\""', ("plain", 'say "hi"')), ('link("https://x.org")[y]', ("plain", "[y](https://x.org)")),
+                       ('"a" + link("u")[b] + linebreak() + "c"', ("plain", "a[b](u)\nc")), ("table.cell(colspan: 2)[x]", None),
+                       ('strong("a") + "b"', None), ('"a" + other("b")', None)):
+    got = _tt.cell_readable(code)
+    check(f"the cell {code} is read as {expected}", got == expected, got)
+    if got:
+        check(f"and written back as {code}", _tt.cell_readable(_tt.cell_from_readable(*got)) == got, _tt.cell_from_readable(*got))
+raw_table = _tt.new_table(2, 2)
+for cell, code in zip(raw_table.cells, ['strong("#")', '"x" + linebreak() + "y"', '"1"', 'link("https://a.b")[l]']):
+    cell.content, cell.bracketed = code, False
+cells_article = Article(title="خلايا", body=_tt.serialize_table(raw_table))
+meeting.articles.append(cells_article)
+app.table_editor(cells_article, 0)
+frames(4)
+check("a header cell shows its text, not strong(...)", r.Rtext_editor_get_text(find("cell-0")) == "#", r.Rtext_editor_get_text(find("cell-0")))
+check("a cell with lines shows the lines", r.Rtext_editor_get_text(find("cell-1")) == "x\ny", r.Rtext_editor_get_text(find("cell-1")))
+check("and a link is [label](address)", r.Rtext_editor_get_text(find("cell-3")) == "[l](https://a.b)", r.Rtext_editor_get_text(find("cell-3")))
+click("table-raw")
+check("the code can be shown instead", r.Rtext_editor_get_text(find("cell-0")) == 'strong("#")', r.Rtext_editor_get_text(find("cell-0")))
+click("table-raw")
+type_into("cell-2", "7")
+click("table-save")
+check("only the cell that was edited is written again", '"x" + linebreak() + "y"' in cells_article.body and 'link("https://a.b")[l]' in cells_article.body
+      and 'strong("#")' in cells_article.body and ('"17"' in cells_article.body or '"71"' in cells_article.body), cells_article.body)
+meeting.articles.remove(cells_article)
+app.build_articles()
+
 # a right click on the mark of a table has a menu to edit or delete it
 def click_in(root, name):
     widget = r.Rwidget_find(root, name)

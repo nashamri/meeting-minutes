@@ -67,6 +67,8 @@ from typst_tables import (
     add_column,
     add_row,
     append_table_to_body,
+    cell_from_readable,
+    cell_readable,
     columns_to_css,
     find_tables,
     new_table,
@@ -1102,6 +1104,13 @@ class App:
         # the widths of the view (not the table's): from what the columns hold, then as the person sets them
         state["widths"] = None
         state["heights"] = {}  # row -> height set by dragging its handle; the others follow their text
+        state["raw"] = False  # the cells as code, instead of as the text they make
+
+        def readable(item):
+            """(kind, text) of a cell that is only text, shown without its code; None to show the code."""
+            if state["raw"] or item.bracketed:
+                return None
+            return cell_readable(item.content)
         MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT = 100, 380, 44, 900
         AUTO_LINES = 8
 
@@ -1113,7 +1122,9 @@ class App:
                 for item in spec.cells:
                     span = max(1, min(item.colspan, spec.columns))
                     if position % spec.columns == column and span == 1:
-                        longest = max(longest, max((len(line) for line in item.content.split("\n")), default=0))
+                        view = readable(item)
+                        shown = view[1] if view else item.content
+                        longest = max(longest, max((len(line) for line in shown.split("\n")), default=0))
                     position += span
                 widths.append(max(MIN_WIDTH, min(MAX_WIDTH, longest * 8 + 36)))
             available = width - 150
@@ -1185,9 +1196,19 @@ class App:
                 cell_width = sum(widths[column: column + span]) + GAP * (span - 1)
                 manual = state["heights"].get(row)
                 extra = {"grow": False, "height": float(manual)} if manual else {}
-                editor = ui.editor(item.content, lambda t, i=index: setattr(spec.cells[i], "content", t),
+                view = readable(item)
+
+                def edited(t, i=index, view=view, original=item.content):
+                    if view is None:
+                        spec.cells[i].content = t
+                    else:  # a cell of text: written back as code, unchanged while its text is
+                        spec.cells[i].content = original if t == view[1] else cell_from_readable(view[0], t)
+
+                editor = ui.editor(view[1] if view else item.content, edited,
                                    min_rows=1, max_rows=AUTO_LINES,
                                    chars_per_row=max(8, (cell_width - 28) // 8), width=cell_width, name=f"cell-{index}", **extra)
+                if view and view[0] == "strong":
+                    r.Rtext_editor_set_font(editor, self.bold, 15.0)  # a header cell is shown in bold
                 if ltr:
                     r.Rwidget_set_direction(editor, r.R_DIRECTION_LTR)
                 if span == 1:
@@ -1274,6 +1295,16 @@ class App:
             for code, text in options:
                 ui.add(lang_row, ui.button(text, lambda c=code: choose(c), style="primary" if spec.lang == code else "flat",
                                            name=f"table-lang-{code or 'none'}"))
+
+            def toggle_raw():
+                state["raw"] = not state["raw"]
+                if not state["source"]:
+                    show_grid()
+                show_lang()
+
+            ui.add(lang_row, ui.spacer())
+            ui.add(lang_row, ui.button("الكود", toggle_raw, icon_name="code", style="primary" if state["raw"] else "flat",
+                                       tooltip="عرض الخلايا كما هي في الكود", name="table-raw"))
 
         def show(source: bool):
             if not source and not apply_source():

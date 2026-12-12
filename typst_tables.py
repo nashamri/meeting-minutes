@@ -385,3 +385,150 @@ def replace_table_in_body(body: str, spec: TableSpec, new_source: str) -> str:
 def append_table_to_body(body: str, new_source: str) -> str:
     sep = "" if body.endswith("\n\n") else ("\n" if body.endswith("\n") else "\n\n")
     return body + sep + new_source + "\n"
+
+
+# --- cells that are plain text, shown without their code -----------------------------------
+
+_ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "t": "\t", "r": "\r"}
+
+
+def _split_plus(source: str) -> list[str] | None:
+    """The terms of `a + b + c` at the top level; None when a string is not closed."""
+    terms: list[str] = []
+    depth = 0
+    start = 0
+    i = 0
+    n = len(source)
+    while i < n:
+        c = source[i]
+        if c == '"':
+            i += 1
+            while i < n and source[i] != '"':
+                i += 2 if source[i] == "\\" else 1
+            if i >= n:
+                return None
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == "+" and depth == 0:
+            terms.append(source[start:i].strip())
+            start = i + 1
+        i += 1
+    terms.append(source[start:].strip())
+    return terms
+
+
+def _unquote(term: str) -> str | None:
+    """The text of a string literal "…", or None when the term is not just one."""
+    if len(term) < 2 or term[0] != '"' or term[-1] != '"':
+        return None
+    out: list[str] = []
+    i = 1
+    while i < len(term) - 1:
+        c = term[i]
+        if c == "\\":
+            i += 1
+            if i >= len(term) - 1:
+                return None
+            e = term[i]
+            if e in _ESCAPES:
+                out.append(_ESCAPES[e])
+            elif e == "u" and term[i + 1: i + 2] == "{":
+                end = term.find("}", i)
+                try:
+                    out.append(chr(int(term[i + 2: end], 16)))
+                except ValueError:
+                    return None
+                i = end
+            else:
+                return None
+        elif c == '"':
+            return None  # a quote inside: this is not one literal
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _readable_link(term: str) -> str | None:
+    """`link("url")[label]` (or `link("url")`) as [label](url); None for anything else."""
+    if not term.startswith("link("):
+        return None
+    close = _find_matching(term, len("link("), "(", ")")
+    if close is None:
+        return None
+    url = _unquote(term[len("link("): close].strip())
+    rest = term[close + 1:].strip()
+    if url is None or "\n" in url or ")" in url or " " in url:
+        return None
+    if not rest:
+        return f"[{url}]({url})"
+    if rest.startswith("[") and _find_matching(rest, 1, "[", "]") == len(rest) - 1:
+        label = rest[1:-1]
+        if "]" in label or "\n" in label:
+            return None
+        return f"[{label}]({url})"
+    return None
+
+
+def _readable_text(expr: str) -> str | None:
+    """`"a" + linebreak() + "b"` (with links, link("url")[label]) as the text it makes; None for anything else."""
+    terms = _split_plus(expr.strip())
+    if not terms:
+        return None
+    parts: list[str] = []
+    for term in terms:
+        if term == "linebreak()":
+            parts.append("\n")
+            continue
+        text = _unquote(term)
+        if text is None:
+            text = _readable_link(term)
+        if text is None:
+            return None
+        parts.append(text)
+    return "".join(parts)
+
+
+def cell_readable(content: str) -> tuple[str, str] | None:
+    """What a cell that is only text can show instead of its code: ("plain", text) for
+    `"1"` or `"a" + linebreak() + "b"`, ("strong", text) for `strong("#")`; None for every
+    other expression (links, merged cells, anything with more in it)."""
+    raw = content.strip()
+    if raw.startswith("strong(") and raw.endswith(")"):
+        close = _find_matching(raw, len("strong("), "(", ")")
+        if close == len(raw) - 1:
+            text = _readable_text(raw[len("strong("):-1])
+            return ("strong", text) if text is not None else None
+        return None
+    text = _readable_text(raw)
+    return ("plain", text) if text is not None else None
+
+
+def _quote(text: str) -> str:
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\t", "\\t").replace("\r", "") + '"'
+
+
+_LINK_TEXT_RE = re.compile(r"\[([^\]\n]*)\]\(([^)\s]*)\)")
+
+
+def cell_from_readable(kind: str, text: str) -> str:
+    """The code of a cell of that kind with that text: lines are joined with linebreak(), and
+    [label](url) is written as link("url")[label]."""
+    terms: list[str] = []
+    for number, line in enumerate(text.split("\n")):
+        if number:
+            terms.append("linebreak()")
+        at = 0
+        for match in _LINK_TEXT_RE.finditer(line):
+            if match.start() > at:
+                terms.append(_quote(line[at: match.start()]))
+            terms.append(f'link({_quote(match.group(2))})[{match.group(1)}]')
+            at = match.end()
+        if at < len(line) or (not line and not terms):
+            terms.append(_quote(line[at:]))
+        elif not line and terms and terms[-1] == "linebreak()":
+            terms.append('""')
+    body = " + ".join(terms) if terms else '""'
+    return f"strong({body})" if kind == "strong" else body
