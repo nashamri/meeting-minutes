@@ -1072,8 +1072,8 @@ class App:
             r.Rscroll_box_set_scroll_both(scroller, True)
             ui.post(lambda: r.Rscroll_box_set_offset(scroller, 1.0e6, 0.0) if r.Rwidget_is_valid(scroller) else None)  # opens at the first column, on the right
             ui.add(holder, scroller)
-            changes = [("صف +", "add", add_row), ("صف -", "remove", remove_row),
-                       ("عمود +", "add", add_column), ("عمود -", "remove", remove_column)]
+            changes = [("إضافة صف", "add", add_row), ("حذف صف", "remove", remove_row),
+                       ("إضافة عمود", "add", add_column), ("حذف عمود", "remove", remove_column)]
 
             def set_rows(mode):
                 state["rows"] = mode
