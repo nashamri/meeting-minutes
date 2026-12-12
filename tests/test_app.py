@@ -576,7 +576,7 @@ frames()
 settings_card = app.dialogs[-1]
 r.Rwindow_set_size(app.window, 700, 520)
 frames(2)
-app._on_resize(app.window, 700, 520)
+app._watch_size()  # what the timer does when the callback of the window did not tell
 frames(4)
 small_search = r.Rwidget_get_rect(search_card)
 small_settings = r.Rwidget_get_rect(settings_card)
@@ -584,7 +584,7 @@ check("a dialog is no wider than the smaller window", small_search[2] <= 700 - 4
 check("one that filled the window keeps filling it", small_search[3] <= 520 and small_search[3] >= 520 - 130, small_search)
 r.Rwindow_set_size(app.window, 1300, 900)
 frames(2)
-app._on_resize(app.window, 1300, 900)
+app._watch_size()
 frames(4)
 large_search = r.Rwidget_get_rect(search_card)
 check("and grows with it", large_search[3] > small_search[3] + 200 and large_search[2] >= small_search[2], (small_search, large_search))

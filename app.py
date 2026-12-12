@@ -167,6 +167,10 @@ class App:
         self.resize_timer = None
         self._timer = r.RTimerCallback(lambda timer, user: self._periodic())
         r.Rtimer_create(0.7, True, self._timer)
+        # the dialogs follow the size of the window: the callback of the window tells, and this looks as well
+        self.watched_size = None
+        self._size_timer = r.RTimerCallback(lambda timer, user: self._watch_size())
+        r.Rtimer_create(0.12, True, self._size_timer)
         if not os.environ.get("MEETING_MINUTES_NO_UPDATE_CHECK"):
             threading.Thread(target=self._check_for_update, daemon=True).start()
 
@@ -331,9 +335,14 @@ class App:
         )
         self.dialogs.append(card)
         # what it was asked for, to follow the window when this changes size
-        window_height = self.window_size()[1]
-        tall = height > 0 and height >= window_height - 130  # one that fills the window follows its height
-        self.dialog_sizes[card] = {"width": width, "height": height, "tall": tall, "margin": window_height - height}
+        window_width, window_height = self.window_size()
+        shown = min(width, window_width - 48)
+        # one that fills the window in a direction follows it in that direction; the others keep their size
+        self.dialog_sizes[card] = {
+            "width": width, "height": height,
+            "wide": width >= window_width - 140, "margin_w": window_width - shown,
+            "tall": height > 0 and height >= window_height - 130, "margin": window_height - height,
+        }
 
         def closed(_result):
             if card in self.dialogs:
@@ -1759,13 +1768,23 @@ class App:
             r.Rslot_set_halign(image, r.R_HALIGN_CENTER)
             ui.add(holder, image)
 
+    def _watch_size(self) -> None:
+        size = tuple(self.window_size())
+        if size != self.watched_size:
+            self.watched_size = size
+            if self.dialogs:
+                self.resize_dialogs(*size)
+
     def resize_dialogs(self, width: int, height: int) -> None:
         """The dialogs follow the window: none wider than it, and one that filled it still does."""
         for card in list(self.dialogs):
             spec = self.dialog_sizes.get(card)
             if spec is None or not r.Rwidget_is_valid(card):
                 continue
-            new_width = float(max(280, min(spec["width"], width - 48)))
+            if spec["wide"]:
+                new_width = float(max(280, width - spec["margin_w"]))
+            else:
+                new_width = float(max(280, min(spec["width"], width - 48)))
             if spec["height"] <= 0:
                 new_height = -1.0
             elif spec["tall"]:
@@ -1775,6 +1794,7 @@ class App:
             r.Rwidget_set_size(card, new_width, new_height)
 
     def _on_resize(self, window, width, height, user=None) -> None:
+        self.watched_size = (width, height)
         """The PDF is drawn again at every width while the window is dragged, which is slow: the
         viewer is hidden while the size changes and shown once it has been still for a moment."""
         self.resize_dialogs(width, height)
