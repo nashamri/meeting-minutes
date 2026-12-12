@@ -89,6 +89,12 @@ scripts/fetch-typst.sh x86_64-unknown-linux-musl > /dev/null
 mkdir -p "$app/usr/app/vendor/typst/linux"
 cp vendor/typst/linux/typst "$app/usr/app/vendor/typst/linux/"
 
+# --- PDFium, for the PDF viewer ----------------------------------------------
+echo "== pdfium"
+scripts/fetch-pdfium.sh linux > /dev/null
+cp vendor/pdfium/linux/libpdfium.so "$app/usr/app/"
+cp vendor/pdfium/linux/LICENSE "$app/usr/app/LICENSE.pdfium.txt"
+
 # --- the app ------------------------------------------------------------------
 echo "== app"
 cp app.py rvui.py logic.py main.py models.py typst_io.py typst_runner.py typst_tables.py spell_check.py underline.py pyproject.toml "$app/usr/app/"

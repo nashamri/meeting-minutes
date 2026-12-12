@@ -88,6 +88,12 @@ scripts/fetch-typst.sh x86_64-pc-windows-msvc > /dev/null
 mkdir -p "$out/app/vendor/typst/windows"
 cp vendor/typst/windows/typst.exe "$out/app/vendor/typst/windows/"
 
+# --- PDFium, for the PDF viewer (beside python.exe, where Raven looks for it) ---
+echo "== pdfium"
+scripts/fetch-pdfium.sh windows > /dev/null
+cp vendor/pdfium/windows/pdfium.dll "$out/python/"
+cp vendor/pdfium/windows/LICENSE "$out/python/LICENSE.pdfium.txt"
+
 # --- the app ------------------------------------------------------------------
 echo "== app"
 cp app.py rvui.py logic.py main.py models.py typst_io.py typst_runner.py typst_tables.py spell_check.py underline.py pyproject.toml \

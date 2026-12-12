@@ -2,6 +2,7 @@
 here=$(dirname "$(readlink -f "$0")")
 export RAVEN_LIBRARY="$here/usr/raven/libraven.so"
 export HUNSPELL_LIBRARY="$here/usr/app/libhunspell.so"
+export RAVEN_PDFIUM="$here/usr/app/libpdfium.so"
 export PYTHONPATH="$here/usr/raven:$here/usr/site-packages:$here/usr/app"
 export PYTHONHOME="$here/usr/python"
 exec "$here/usr/python/bin/python3.12" -X utf8 -W ignore::SyntaxWarning -B "$here/usr/app/main.py" "$@"
