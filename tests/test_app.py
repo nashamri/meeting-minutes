@@ -209,13 +209,25 @@ check("editing keeps the table", article.body.startswith("مقدمة ") and "[خ
 # the table editor: widths of the view, and the height of the cells
 click("edit-table-0-0")
 before = r.Rwidget_get_rect(find("cell-0"))
-click("wider-0")
+def drag_grip(column, dx):
+    gx, gy, gw, gh = r.Rwidget_get_rect(find(f"grip-{column}"))
+    cx, cy = gx + gw / 2, gy + gh / 2
+    r.Rwindow_inject_mouse_move(app.window, cx, cy)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, True)
+    frames(2)
+    for step in range(1, 7):
+        r.Rwindow_inject_mouse_move(app.window, cx + dx * step / 6, cy)
+        frames(1)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, False)
+    frames(6)
+
+
+drag_grip(0, -60)  # the handle is on the left edge of the column in this right-to-left table: going left widens
 after = r.Rwidget_get_rect(find("cell-0"))
-check("a column is made wider with its +", after[2] > before[2] + 20, (before, after))
-click("narrower-0")
-click("narrower-0")
+check("dragging the handle to the left widens the column", after[2] > before[2] + 40, (before, after))
+drag_grip(0, 400)
 narrow = r.Rwidget_get_rect(find("cell-0"))
-check("and narrower with its -, down to a minimum", narrow[2] < after[2] and narrow[2] >= 90, (after, narrow))
+check("dragging right narrows it, down to a minimum", narrow[2] < after[2] and narrow[2] >= 90, (after, narrow))
 click("rows-tall")
 check("the height of the cells can be changed", find("rows-tall") != r.R_INVALID_ID and find("cell-0") != r.R_INVALID_ID)
 click("table-save")

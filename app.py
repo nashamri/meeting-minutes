@@ -126,6 +126,7 @@ class App:
         self.info = get_app_info()
         self.rows: dict[int, dict] = {}  # widgets of each article, by id(article)
         self.press = None  # where the mouse went down on a drag handle
+        self.column_drag = None  # a column of the table editor being widened with its handle
         self.compiling = False
         self.window = r.R_INVALID_ID
         self.bold = None
@@ -1025,34 +1026,46 @@ class App:
                 state["widths"] = (old + fresh[len(old):])[: spec.columns]
             return state["widths"]
 
-        def widen(column, delta):
-            widths = column_widths()
-            widths[column] = max(MIN_WIDTH, min(900, widths[column] + delta))
-            show_grid()
-
         def show_grid():
             ui.clear(holder)
             widths = column_widths()
             table = ui.grid()
-            # the first row of the grid: a width control over each column
+            # the first row of the grid: its number and a handle to drag its width, over each column
+            by_column = {c: [] for c in range(len(widths))}
             for column, column_width in enumerate(widths):
-                ui.cell(table, ui.hbox(
-                    ui.button("", lambda c=column: widen(c, -STEP), icon_name="remove", style="flat", tooltip="أضيق", name=f"narrower-{column}"),
-                    ui.spacer(),
-                    self.muted(str(column + 1)),
-                    ui.spacer(),
-                    ui.button("", lambda c=column: widen(c, STEP), icon_name="add", style="flat", tooltip="أعرض", name=f"wider-{column}"),
-                    spacing=0, width=column_width,
-                ), column, 0)
+                grip = ui.border(ui.border(ui.spacer(), padding=0, radius=2, background=(0.5, 0.5, 0.5, 0.55), width=4, height=22,
+                                           halign=r.R_HALIGN_CENTER, valign=r.R_VALIGN_CENTER),
+                                 padding=0, radius=0, width=14, name=f"grip-{column}")
+                r.Rwidget_set_cursor(grip, r.R_CURSOR_RESIZE_H)
+
+                def on_grip(event, c=column):
+                    if event.type == r.R_EVENT_MOUSE_DOWN and event.button == r.R_MOUSE_LEFT:
+                        def set_width(value, c=c):
+                            state["widths"][c] = max(MIN_WIDTH, min(900, round(value)))
+                            for widget in by_column[c]:
+                                if r.Rwidget_is_valid(widget):
+                                    _x, _y, _w, height = r.Rwidget_get_rect(widget)
+                                    r.Rwidget_set_size(widget, float(state["widths"][c]), max(1.0, height))
+                        self.column_drag = {"x": event.x, "width": state["widths"][c], "set": set_width, "done": show_grid}
+                        return True
+                    return False
+
+                ui.on_event(grip, on_grip)
+                head = ui.hbox(ui.spacer(), self.muted(str(column + 1)), ui.spacer(), grip, spacing=0, width=column_width)
+                by_column[column].append(head)
+                ui.cell(table, head, column, 0)
             column = row = 0
             for index, item in enumerate(spec.cells):
                 span = max(1, min(item.colspan, spec.columns))
                 if column + span > spec.columns:
                     column, row = 0, row + 1
                 cell_width = sum(widths[column: column + span]) + 8 * (span - 1)
-                ui.cell(table, ui.editor(item.content, lambda t, i=index: setattr(spec.cells[i], "content", t),
+                editor = ui.editor(item.content, lambda t, i=index: setattr(spec.cells[i], "content", t),
                                          min_rows=1, max_rows=ROW_LINES[state["rows"]],
-                                         chars_per_row=max(8, (cell_width - 28) // 8), width=cell_width, name=f"cell-{index}"),
+                                         chars_per_row=max(8, (cell_width - 28) // 8), width=cell_width, name=f"cell-{index}")
+                if span == 1:
+                    by_column[column].append(editor)
+                ui.cell(table, editor,
                         column, row + 1, span)
                 column += span
             scroller = ui.scroll(table, fill=1)
@@ -1880,6 +1893,15 @@ class App:
     def _on_window_event(self, window, event, user) -> int:
         e = event.contents
         self.watch_drag(e)
+        if self.column_drag is not None and e.type in (r.R_EVENT_MOUSE_MOVE, r.R_EVENT_MOUSE_UP):
+            drag = self.column_drag
+            if e.type == r.R_EVENT_MOUSE_MOVE:
+                # the table is right to left: the handle is on the left edge, and going left widens
+                drag["set"](drag["width"] + (drag["x"] - e.x))
+            else:
+                self.column_drag = None
+                ui.post(drag["done"])
+            return 1
         if e.type == r.R_EVENT_KEY_DOWN and e.key == r.R_KEY_SLASH and not e.modifiers and not self.dialogs and not self.is_typing():
             self.slash_at = time.time()  # the / may still arrive as text, in the field this opens
             ui.post(self.open_filter)
