@@ -255,7 +255,52 @@ check("topics read back", [(a.title, a.body.strip()) for a in loaded.articles] =
 
 # --- export
 app.compile()
-check("export makes a PDF and pages", until(lambda: app.has_pdf() and app.pages), app.history[-3:])
+check("export makes a PDF", until(lambda: app.has_pdf() and app.history[-1][1].startswith("تم التصدير")), app.history[-3:])
+frames()
+if r.Rpdf_is_available():
+    check("the PDF is shown by the viewer, not as pictures", app.page_total > 0 and not app.pages and r.Rwidget_is_valid(app.pdf_view), (app.page_total, app.pages))
+    app.switch_tab(appmodule.PDF)
+    frames()
+    app._on_resize(app.window, 900, 700)  # what the window calls when its size changes (not done by a headless window)
+    frames(3)
+    check("the viewer is hidden while the window is resized", r.Rwidget_get_visibility(app.pdf_view) == r.R_HIDDEN)
+    check("and shown again once the size is still", until(lambda: r.Rwidget_get_visibility(app.pdf_view) == r.R_VISIBLE, 5))
+    # a click on a link of the PDF opens it: a fake xdg-open writes the address where the test can read it
+    import os
+    import stat
+    import tempfile
+
+    bin_dir = Path(tempfile.mkdtemp())
+    opened_file = bin_dir / "opened.txt"
+    fake = bin_dir / "xdg-open"
+    fake.write_text(f'#!/bin/sh\necho "$1" >> "{opened_file}"\n')
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    app.undo_stack.clear()
+    meeting.articles.append(Article(title="رابط", body='#link("https://example.org/linktest")[#block(width: 100%, height: 12cm)]'))
+    app.compile()
+    until(lambda: app.history[-1][1].startswith("تم التصدير") and app.history[-1][0] != "", 40)
+    frames(10)
+    r.Rpdf_view_set_fit(app.pdf_view, r.R_PDF_FIT_PAGE)
+    frames(10)
+    x0, y0, w0, h0 = r.Rwidget_get_rect(app.pdf_view)
+    for page in range(app.page_total):
+        r.Rpdf_view_set_page(app.pdf_view, page)
+        frames(6)
+        for gy in range(1, 12):
+            for gx in range(1, 12):
+                r.Rwindow_inject_mouse_move(app.window, x0 + w0 * gx / 12, y0 + h0 * gy / 12)
+                r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, True)
+                r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, False)
+                frames(1)
+        time.sleep(0.3)
+        if opened_file.exists():
+            break
+    opened = opened_file.read_text() if opened_file.exists() else ""
+    check("a click on a link of the PDF opens its address", "https://example.org/linktest" in opened, opened)
+    meeting.articles.pop()
+else:
+    check("the PDF is shown as pictures of its pages", len(app.pages) > 0, app.pages)
 
 # --- spell check
 meeting.articles[1].body = "هذا نص فيه كلمةة خاطئة"

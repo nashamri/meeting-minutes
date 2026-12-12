@@ -35,6 +35,7 @@ pkgs.stdenv.mkDerivation {
       --set RAVEN_LIBRARY ${raven}/lib/libraven.so \
       --prefix PYTHONPATH : ${raven}/lib/python \
       --set HUNSPELL_LIBRARY ${lib.getLib pkgs.hunspell}/lib/libhunspell-1.7.so \
+      --set RAVEN_PDFIUM ${pkgs.pdfium}/lib/libpdfium.so \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs} \
       --prefix PATH : ${lib.makeBinPath [ pkgs.typst pkgs.kdePackages.kdialog ]}
     install -Dm644 assets/meeting-minutes.png $out/share/icons/hicolor/512x512/apps/meeting-minutes.png

@@ -1,0 +1,144 @@
+diff --git a/src/widgets/pdf_view.c b/src/widgets/pdf_view.c
+index 011fa6ea..12af47f8 100644
+--- a/src/widgets/pdf_view.c
++++ b/src/widgets/pdf_view.c
+@@ -83,6 +83,14 @@ typedef struct rvn_pdfium_t {
+ 	void (RVN_PDF_CALL *text_close_page)(void* text_page);
+ 	int (RVN_PDF_CALL *text_count_chars)(void* text_page);
+ 	int (RVN_PDF_CALL *text_get_text)(void* text_page, int start, int count, unsigned short* result);
++	/* links (optional: without them the view works as before) */
++	void* (RVN_PDF_CALL *link_at_point)(void* page, double x, double y);
++	void* (RVN_PDF_CALL *link_get_action)(void* link);
++	void* (RVN_PDF_CALL *link_get_dest)(void* document, void* link);
++	unsigned long (RVN_PDF_CALL *action_get_type)(void* action);
++	unsigned long (RVN_PDF_CALL *action_get_uri)(void* document, void* action, void* buffer, unsigned long length);
++	void* (RVN_PDF_CALL *action_get_dest)(void* document, void* action);
++	int (RVN_PDF_CALL *dest_page_index)(void* document, void* dest);
+ } rvn_pdfium_t;
+ 
+ static rvn_pdfium_t g_pdfium;
+@@ -231,6 +239,18 @@ static int rvn_pdfium_load(void) {
+ 	RVN_PDF_LOAD(text_count_chars, "FPDFText_CountChars");
+ 	RVN_PDF_LOAD(text_get_text, "FPDFText_GetText");
+ #undef RVN_PDF_LOAD
++	/* the links are optional: an older library only loses them */
++	*(void**)(&g_pdfium.link_at_point) = rvn_pdf_symbol(library, "FPDFLink_GetLinkAtPoint");
++	*(void**)(&g_pdfium.link_get_action) = rvn_pdf_symbol(library, "FPDFLink_GetAction");
++	*(void**)(&g_pdfium.link_get_dest) = rvn_pdf_symbol(library, "FPDFLink_GetDest");
++	*(void**)(&g_pdfium.action_get_type) = rvn_pdf_symbol(library, "FPDFAction_GetType");
++	*(void**)(&g_pdfium.action_get_uri) = rvn_pdf_symbol(library, "FPDFAction_GetURIPath");
++	*(void**)(&g_pdfium.action_get_dest) = rvn_pdf_symbol(library, "FPDFAction_GetDest");
++	*(void**)(&g_pdfium.dest_page_index) = rvn_pdf_symbol(library, "FPDFDest_GetDestPageIndex");
++	if (!g_pdfium.link_at_point || !g_pdfium.link_get_action || !g_pdfium.action_get_type || !g_pdfium.action_get_uri ||
++		!g_pdfium.action_get_dest || !g_pdfium.dest_page_index || !g_pdfium.link_get_dest) {
++		g_pdfium.link_at_point = NULL;
++	}
+ 	if (!ok) {
+ 		rvn_error(R_ERROR_PLATFORM, R_SEVERITY_WARNING, "PdfView: the PDFium library found lacks functions; it is not used");
+ 		rvn_pdf_unload(library);
+@@ -366,6 +386,7 @@ typedef struct rvn_pdf_view_t {
+ 
+ 	int dragging;
+ 	float drag_x, drag_y;
++	float press_x, press_y; /* where the button went down: a click that did not move follows a link */
+ 
+ 	char* title;
+ 	char* text;
+@@ -532,6 +553,56 @@ static void rvn_pdf_page_to_point(rvn_pdf_view_t* view, int page, float u, float
+ 	if (view->hbar.content > view->base.rect.w) rvn_scrollbar_set(&view->hbar, rect.x + u * rect.w - x);
+ }
+ 
++/*
++ * What a click at a point of the view follows: 0 nothing, 1 a page of the
++ * document (*target), 2 an address (copied into uri).
++ */
++static int rvn_pdf_link_at(const rvn_pdf_view_t* view, float x, float y, int* target, char* uri, size_t uri_size) {
++	int page, result = 0;
++	float u = 0.0f, v = 0.0f;
++	void* pdf_page;
++	void* link;
++	void* action;
++	if (!g_pdfium.link_at_point || !view->document || view->page_count == 0) return 0;
++	if (!rvn_pdf_point_to_page(view, x, y, &page, &u, &v) || u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) return 0;
++	pdf_page = g_pdfium.load_page(view->document, page);
++	if (!pdf_page) return 0;
++	/* PDF coordinates: points, from the bottom left of the page */
++	link = g_pdfium.link_at_point(pdf_page, (double)(u * view->pages[page].width), (double)((1.0f - v) * view->pages[page].height));
++	if (link) {
++		void* dest = NULL;
++		action = g_pdfium.link_get_action(link);
++		if (action) {
++			unsigned long type = g_pdfium.action_get_type(action);
++			if (type == 3 && uri && uri_size > 1) { /* a URI */
++				unsigned long length = g_pdfium.action_get_uri(view->document, action, uri, (unsigned long)uri_size - 1);
++				if (length > 1) {
++					uri[uri_size - 1] = 0;
++					result = 2;
++				}
++			} else if (type == 1) { /* a place of this document */
++				dest = g_pdfium.action_get_dest(view->document, action);
++			}
++		} else {
++			dest = g_pdfium.link_get_dest(view->document, link);
++		}
++		if (dest) {
++			int index = g_pdfium.dest_page_index(view->document, dest);
++			if (index >= 0 && index < view->page_count) {
++				*target = index;
++				result = 1;
++			}
++		}
++	}
++	g_pdfium.close_page(pdf_page);
++	return result;
++}
++
++/* Only the addresses a person would click in a document: not a file or a program. */
++static int rvn_pdf_safe_uri(const char* uri) {
++	return strncmp(uri, "http://", 7) == 0 || strncmp(uri, "https://", 8) == 0 || strncmp(uri, "mailto:", 7) == 0;
++}
++
+ /* Sets the zoom (the fit mode stays as it is), keeping the place under (x, y) where it is. */
+ static void rvn_pdf_zoom_at(rvn_pdf_view_t* view, float zoom, float x, float y) {
+ 	int page;
+@@ -761,11 +832,17 @@ static int rvn_pdf_view_event(rvn_widget_t* widget, const REvent* event) {
+ 			/* the pages are dragged by the hand */
+ 			if (event->button != R_MOUSE_LEFT || view->page_count == 0) return R_FALSE;
+ 			view->dragging = R_TRUE;
+-			view->drag_x = event->local_x;
+-			view->drag_y = event->local_y;
++			view->drag_x = view->press_x = event->local_x;
++			view->drag_y = view->press_y = event->local_y;
+ 			return R_TRUE;
+ 		case R_EVENT_MOUSE_MOVE:
+-			if (!view->dragging) return R_FALSE;
++			if (!view->dragging) {
++				/* the hand over a link */
++				int target = 0;
++				char uri[8];
++				widget->cursor = rvn_pdf_link_at(view, event->local_x, event->local_y, &target, uri, sizeof(uri)) ? R_CURSOR_HAND : (RCursor)0;
++				return R_FALSE;
++			}
+ 			changed = rvn_scrollbar_set(&view->bar, view->bar.offset - (event->local_y - view->drag_y));
+ 			changed |= rvn_scrollbar_set(&view->hbar, view->hbar.offset - (event->local_x - view->drag_x));
+ 			view->drag_x = event->local_x;
+@@ -780,6 +857,19 @@ static int rvn_pdf_view_event(rvn_widget_t* widget, const REvent* event) {
+ 		case R_EVENT_MOUSE_UP:
+ 			if (!view->dragging) return R_FALSE;
+ 			view->dragging = R_FALSE;
++			/* pressed and released in the same place: a click, which follows a link */
++			if (fabsf(event->local_x - view->press_x) + fabsf(event->local_y - view->press_y) < 5.0f) {
++				int target = 0;
++				char uri[2048];
++				int kind = rvn_pdf_link_at(view, event->local_x, event->local_y, &target, uri, sizeof(uri));
++				if (kind == 2 && rvn_pdf_safe_uri(uri)) {
++					Ropen_url(uri);
++				} else if (kind == 1) {
++					rvn_pdf_show_page(view, target);
++					rvn_pdf_track_page(widget);
++					rvn_widget_invalidate_paint(widget);
++				}
++			}
+ 			return R_TRUE;
+ 		case R_EVENT_MOUSE_WHEEL:
+ 			if (view->page_count == 0) return R_FALSE;

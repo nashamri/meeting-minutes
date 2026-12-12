@@ -19,6 +19,7 @@ pkgs.mkShell {
   RAVEN_LIBRARY = "${raven}/lib/libraven.so";
   PYTHONPATH = "${raven}/lib/python";
   HUNSPELL_LIBRARY = "${lib.getLib pkgs.hunspell}/lib/libhunspell-1.7.so";
+  RAVEN_PDFIUM = "${pkgs.pdfium}/lib/libpdfium.so";
   UV_PYTHON_DOWNLOADS = "never";
   UV_PYTHON = "${pkgs.python312}/bin/python3.12";
 }

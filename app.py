@@ -106,6 +106,7 @@ class App:
         self.loaded_path: Path | None = None
         self.saved_fingerprint = logic._meeting_fingerprint(self.meeting)
         self.pages: list[Path] = []
+        self.page_total = 0  # pages of the exported PDF, whichever way they are shown
         self.textures: list[int] = []
         self.pdf_path: Path | None = None
         self.history: list[tuple[str, str, str]] = []
@@ -154,6 +155,10 @@ class App:
         r.Rwindow_set_event_hook(self.window, self._hook)
         self._close = r.RWindowCloseCallback(self._on_close)
         r.Rwindow_set_close_callback(self.window, self._close)
+        self._resize = r.RWindowResizeCallback(self._on_resize)
+        r.Rwindow_set_resize_callback(self.window, self._resize)
+        self._resize_done_cb = r.RTimerCallback(lambda timer, user: self._resize_done())
+        self.resize_timer = None
         self._timer = r.RTimerCallback(lambda timer, user: self._periodic())
         r.Rtimer_create(0.7, True, self._timer)
         if not os.environ.get("MEETING_MINUTES_NO_UPDATE_CHECK"):
@@ -214,7 +219,8 @@ class App:
         for _ in TABS:
             box = ui.vbox(spacing=12, pad=16)
             self.page_boxes.append(box)
-            ui.add(self.switcher, ui.scroll(box))
+            # the preview is not in a scroll box: the viewer scrolls itself and fills what the window leaves it
+            ui.add(self.switcher, box if len(self.page_boxes) - 1 == PDF else ui.scroll(box))
         self.status = ui.button("جاهز", self.show_history, style="flat", halign=r.R_HALIGN_LEFT)
         self.root = ui.vbox(
             ui.border(self.header, padding=(8, 6, 8, 6), background=ui.color(r.R_COLOR_HEADER), radius=0),
@@ -1542,6 +1548,7 @@ class App:
         self.notify("جارٍ التصدير...", "info", 3)
         pdf = folder / "main.pdf"
         preview = folder / "_preview"
+        use_view = bool(r.Rpdf_is_available())  # PDFium shows the PDF itself; else pictures of its pages
 
         def work():
             try:
@@ -1556,8 +1563,10 @@ class App:
                     error = (result.stderr or result.stdout).strip()[:400] or "خطأ غير معروف"
                     ui.post(lambda: failed(f"فشل التصدير: {error}"))
                     return
-                run(str(folder / "main.typ"), str(preview / "page-{0p}.png"), "--ppi", str(PREVIEW_PPI))
-                pages = sorted(preview.glob("page-*.png"))
+                pages = []
+                if not use_view:
+                    run(str(folder / "main.typ"), str(preview / "page-{0p}.png"), "--ppi", str(PREVIEW_PPI))
+                    pages = sorted(preview.glob("page-*.png"))
                 ui.post(lambda: done(pages))
             except (OSError, subprocess.TimeoutExpired) as exc:
                 message = f"تعذّر التصدير: {exc}"
@@ -1579,7 +1588,7 @@ class App:
         threading.Thread(target=work, daemon=True).start()
 
     def drop_preview(self) -> None:
-        self.pages, self.pdf_path = [], None
+        self.pages, self.pdf_path, self.page_total = [], None, 0
 
     def has_pdf(self) -> bool:
         return self.pdf_path is not None and self.pdf_path.exists()
@@ -1590,7 +1599,7 @@ class App:
         for texture in self.textures:
             r.Rtexture_destroy(texture)
         self.textures = []
-        if not self.pages:
+        if not (self.pages or self.has_pdf()):
             ui.add(page, self.muted("اضغط زر التصدير لإنشاء الملف وعرضه هنا."))
             return
         if self.has_pdf():
@@ -1600,7 +1609,12 @@ class App:
                 ui.button("طباعة الكل", lambda: self.print_pdf(self.pdf_path), icon_name="print"),
                 halign=r.R_HALIGN_CENTER,
             ))
+        if not self.pages and self.has_pdf():
+            self.show_pdf_view(page)
+            return
         width = min(760, self.window_size()[0] - 60)
+        holder = ui.vbox(spacing=12)
+        ui.add(page, ui.scroll(holder, fill=1))
         for path in self.pages:
             texture = r.Rtexture_create_from_file(str(path))
             if texture == r.R_INVALID_ID:
@@ -1612,7 +1626,36 @@ class App:
             r.Rimage_set_stretch(image, r.R_STRETCH_FIT)
             r.Rwidget_set_size(image, float(width), float(width * pixels_h / max(1, pixels_w)))
             r.Rslot_set_halign(image, r.R_HALIGN_CENTER)
-            ui.add(page, image)
+            ui.add(holder, image)
+
+    def _on_resize(self, window, width, height, user=None) -> None:
+        """The PDF is drawn again at every width while the window is dragged, which is slow: the
+        viewer is hidden while the size changes and shown once it has been still for a moment."""
+        view = getattr(self, "pdf_view", None)
+        if view is None or not r.Rwidget_is_valid(view) or self.active_tab != PDF:
+            return
+        if r.Rwidget_get_visibility(view) == r.R_VISIBLE:
+            r.Rwidget_set_visibility(view, r.R_HIDDEN)
+        if self.resize_timer is not None:
+            r.Rtimer_destroy(self.resize_timer)
+        self.resize_timer = r.Rtimer_create(0.25, False, self._resize_done_cb)
+
+    def _resize_done(self) -> None:
+        self.resize_timer = None
+        view = getattr(self, "pdf_view", None)
+        if view is not None and r.Rwidget_is_valid(view):
+            r.Rwidget_set_visibility(view, r.R_VISIBLE)
+
+    def show_pdf_view(self, page: int) -> None:
+        """The exported PDF in Raven's own viewer (PDFium): vector pages, zoom, selection."""
+        view = r.Rwidget_create(r.R_WIDGET_PDF_VIEW)
+        r.Rpdf_view_set_fit(view, r.R_PDF_FIT_WIDTH)
+        r.Rslot_set_fill(view, 1.0)
+        if not r.Rpdf_view_load_file(view, str(self.pdf_path), None):
+            self.notify(f"تعذّر عرض الملف: {r.Rpdf_view_get_status(view).name}", "negative")
+        self.page_total = r.Rpdf_view_get_page_count(view)
+        ui.add(page, view)
+        self.pdf_view = view
 
     def print_pdf(self, path: Path) -> None:
         if sys.platform == "win32":
@@ -1634,7 +1677,7 @@ class App:
         self.open_external(path)
 
     def print_last_page(self) -> None:
-        if not self.has_pdf() or not self.pages:
+        if not self.has_pdf() or not (self.pages or self.page_total):
             self.notify("لم يتم تصدير PDF بعد.", "negative")
             return
         typst = find_typst()
@@ -1642,7 +1685,7 @@ class App:
         last = self.pdf_path.parent / "_preview" / "last-page.pdf"
         try:
             result = subprocess.run(
-                [str(typst), "compile", *_font_args(), "--pages", str(len(self.pages)), str(main_typ), str(last)],
+                [str(typst), "compile", *_font_args(), "--pages", str(len(self.pages) or self.page_total), str(main_typ), str(last)],
                 capture_output=True, encoding="utf-8", errors="replace", timeout=30, **logic._subprocess_kwargs(),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
