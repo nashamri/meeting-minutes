@@ -629,8 +629,11 @@ class App:
         if self.filter_count is not None and r.Rwidget_is_valid(self.filter_count):
             r.Rlabel_set_text(self.filter_count, f"{shown} من {len(articles)}" if query.strip() else "")
 
+    def article_name(self, index: int, article: Article) -> str:
+        return (article.title or f"موضوع جديد {index + 1}").strip().replace("\n", " ")
+
     def article_title(self, index: int, article: Article) -> str:
-        return f"{index + 1}. {(article.title or f'موضوع جديد {index + 1}').strip()}".replace("\n", " ")
+        return f"{index + 1}. {self.article_name(index, article)}"
 
     def article_row(self, index: int, article: Article) -> int:
         key = id(article)
@@ -638,10 +641,14 @@ class App:
         role = r.R_COLOR_ACCENT if status is None else (r.R_COLOR_SUCCESS if status == 0 else r.R_COLOR_WARNING)
         opened = key in self.expanded
 
-        text = ui.label(self.article_title(index, article), bold=True, bold_font=self.bold, role=role, fill=1)
-        arrow = ui.icon("chevron-down" if opened else "chevron-left", size=16, role=role)
+        # the number is a badge in the colour of the status; the title keeps the colour of the text
+        text = ui.label(self.article_name(index, article), bold=True, bold_font=self.bold, fill=1)
+        arrow = ui.icon("chevron-down" if opened else "chevron-left", size=16, role=r.R_COLOR_TEXT_PLACEHOLDER)
+        tint = ui.color(role)
+        badge = ui.border(ui.label(str(index + 1), bold=True, bold_font=self.bold, role=role, halign=r.R_HALIGN_CENTER),
+                          padding=(8, 2, 8, 2), radius=7, background=(*tint[:3], 0.16), valign=r.R_VALIGN_CENTER, width=34)
         head = ui.button("", lambda: self.toggle_article(article), style="flat", fill=1, name=f"article-{index}")
-        ui.add(head, ui.hbox(arrow, text, spacing=8))
+        ui.add(head, ui.hbox(badge, text, arrow, spacing=10))
         handle = ui.border(ui.icon("menu", size=16, role=r.R_COLOR_TEXT_PLACEHOLDER), padding=6,
                            valign=r.R_VALIGN_CENTER, tooltip="اسحب لتغيير الترتيب")
         r.Rwidget_set_cursor(handle, r.R_CURSOR_MOVE)
@@ -661,6 +668,7 @@ class App:
         )
         ui.on_drop(card, lambda event, a=article: self.drop_article(event, a))
         self.rows[key] = {"card": card, "body": body, "title": text, "arrow": arrow}
+        r.Rwidget_set_visibility(body, r.R_VISIBLE if opened else r.R_COLLAPSED)  # closed: no empty strip under the title
         if opened:
             self.fill_article(article)
         return card
@@ -677,6 +685,7 @@ class App:
             self.expanded.discard(key)
         # the fields are made when a topic is first opened: a long agenda stays quick
         ui.clear(row["body"])
+        r.Rwidget_set_visibility(row["body"], r.R_VISIBLE if opened else r.R_COLLAPSED)
         if opened:
             self.fill_article(article)
         r.Rimage_set_texture(row["arrow"], r.Ricon_get("chevron-down" if opened else "chevron-left"))
@@ -691,7 +700,7 @@ class App:
 
         def set_title(text):
             article.title = text
-            r.Rlabel_set_text(row["title"], self.article_title(_position(self.meeting.articles, article), article))
+            r.Rlabel_set_text(row["title"], self.article_name(_position(self.meeting.articles, article), article))
 
         display, sources = logic._body_to_display(article.body or "")
         body_editor = ui.editor(
