@@ -201,9 +201,82 @@ def text_input(value="", on_change=None, *, placeholder=None, on_commit=None, sp
     return _place(widget, **kw)
 
 
-def editor_height(text: str, min_rows: int, max_rows: int, chars_per_row: int) -> float:
-    rows = sum(max(1, -(-len(line) // chars_per_row)) for line in (text or "").split("\n"))
-    return max(min_rows, min(max_rows, rows)) * 27.0 + 16.0
+# --- the height of a multi-line field -----------------------------------------------------
+
+LINE_HEIGHT = 25.0  # the height of a line of the editor (its font: 15)
+EDITOR_PADDING = 16.0  # above and below the lines
+EDITOR_SIDES = 34.0  # of the width: what is not for the text (padding, the bar)
+_word_widths: dict[tuple[int, str], float] = {}
+
+
+def _word_width(font: int, word: str) -> float:
+    key = (font, word)
+    if key not in _word_widths:
+        if len(_word_widths) > 20000:
+            _word_widths.clear()
+        _word_widths[key] = float(r.Rfont_measure_text(font, 15.0, word)[0])
+    return _word_widths[key]
+
+
+def wrapped_rows(text: str, width: float) -> int:
+    """The lines the text takes in a field of that width: the words are measured with the font,
+    and a line is broken at the last word that fits."""
+    font = r.Rtheme_get_font()
+    space = _word_width(font, " ")
+    width = max(60.0, width - EDITOR_SIDES)
+    rows = 0
+    for line in (text or "").split("\n"):
+        used, count = 0.0, 1
+        for word in line.split(" "):
+            size = _word_width(font, word)
+            if used == 0.0:
+                used = size
+            elif used + space + size <= width:
+                used += space + size
+            else:
+                count += 1
+                used = size
+            while used > width:  # a word wider than the field is broken
+                count += 1
+                used -= width
+        rows += count
+    return rows
+
+
+def editor_height(text: str, min_rows: int, max_rows: int, width: float) -> float:
+    return max(min_rows, min(max_rows, wrapped_rows(text, width))) * LINE_HEIGHT + EDITOR_PADDING
+
+
+_fitted: dict[int, tuple] = {}  # editor -> (function that sizes it)
+
+
+def fit_editors() -> None:
+    """Sizes every field again, for the width it has now (after the window changed, or the first layout)."""
+    for widget in list(_fitted):
+        if not r.Rwidget_is_valid(widget):
+            del _fitted[widget]
+        else:
+            _fitted[widget]()
+
+
+_later: dict[int, object] = {}
+
+
+def later(seconds: float, function) -> None:
+    """Runs a function on the interface thread after a while."""
+    holder = {}
+
+    def fire(timer, user):
+        _later.pop(id(holder), None)
+        try:
+            function()
+        except Exception:  # (the widget may be gone)
+            traceback.print_exc()
+
+    callback = r.RTimerCallback(fire)
+    holder["callback"] = callback
+    _later[id(holder)] = holder
+    r.Rtimer_create(seconds, False, callback)
 
 
 def editor(value="", on_change=None, *, min_rows=2, max_rows=18, chars_per_row=90, language=None, code=False, grow=True, **kw):
@@ -224,17 +297,32 @@ def editor(value="", on_change=None, *, min_rows=2, max_rows=18, chars_per_row=9
         r.Rtext_editor_set_font(widget, r.Rtheme_get_font(), 15.0)
         r.Rtext_editor_set_spell_check(widget, True)
     r.Rtext_editor_set_text(widget, value or "")
+    guess = chars_per_row * 8.0  # the width before the layout: from the window
+
+    def height_of(text: str) -> float:
+        if language or code:  # a fixed-width font: by characters
+            rows = sum(max(1, -(-len(line) // max(1, chars_per_row))) for line in (text or "").split("\n"))
+            return max(min_rows, min(max_rows, rows)) * 27.0 + 16.0
+        x, y, width, height = r.Rwidget_get_rect(widget)
+        return editor_height(text, min_rows, max_rows, width if width > 100 else guess)
+
+    def refit():
+        if grow and r.Rwidget_is_valid(widget):
+            r.Rwidget_set_size(widget, -1.0, height_of(r.Rtext_editor_get_text(widget) or ""))
 
     def changed(text):
         if grow:
-            r.Rwidget_set_size(widget, -1.0, editor_height(text, min_rows, max_rows, chars_per_row))
+            r.Rwidget_set_size(widget, -1.0, height_of(text))
         if on_change is not None:
             on_change(text)
 
     _handlers[("change", widget)] = changed
     r.Rtext_editor_set_changed_callback(widget, _editor_cb)
     if grow:
-        kw["height"] = editor_height(value, min_rows, max_rows, chars_per_row)
+        kw["height"] = height_of(value)
+        _fitted[widget] = refit
+        later(0.08, refit)  # once the layout has given it its width
+        later(0.5, refit)
     return _place(widget, **kw)
 
 

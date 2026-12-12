@@ -693,6 +693,25 @@ for leftover in list(app.dialogs):
 r.Rwindow_set_size(app.window, 1000, 760)
 frames(4)
 
+# --- the height of a field is that of its text
+import rvui
+check("three short lines are three rows", rvui.editor_height("أ\nب\nج", 1, 18, 800) == 3 * rvui.LINE_HEIGHT + rvui.EDITOR_PADDING)
+check("a field is never under its minimum", rvui.editor_height("", 2, 18, 800) == 2 * rvui.LINE_HEIGHT + rvui.EDITOR_PADDING)
+check("or over its maximum", rvui.editor_height("\n" * 50, 2, 6, 800) == 6 * rvui.LINE_HEIGHT + rvui.EDITOR_PADDING)
+long_text = "كلمة " * 60
+narrow, wide = rvui.wrapped_rows(long_text, 300), rvui.wrapped_rows(long_text, 900)
+check("a long text takes more rows in a narrow field", narrow > wide >= 1 and narrow >= 2 * wide - 1, (narrow, wide))
+app.reset_blank()
+app.add_article()
+app.meeting.articles[0].decision = "الموافقة على ترشيح فاحصين واستكمال إجراءات طلب الترقية المقدم من الدكتور وليد بن سعد الحصيني الأستاذ المساعد بقسم الهندسة الكهربائية بكلية الهندسة لرتبة أستاذ مشارك في تخصص القوى الكهربائية حيث أن الملف يحقق الحد الأدنى من الوحدات المطلوبة"
+app.build_articles()
+frames(10)
+until(lambda: False, 0.6)  # the second sizing of the field, once it has its width
+box = find("decision-0")
+x, y, wbox, hbox = r.Rwidget_get_rect(box)
+rows_now = rvui.wrapped_rows(app.meeting.articles[0].decision, wbox)
+check("the field of a decision fits its text, with no empty rows under it", abs(hbox - (max(2, rows_now) * rvui.LINE_HEIGHT + rvui.EDITOR_PADDING)) < 1, (hbox, rows_now, wbox))
+
 # --- the look of the controls
 check("the look is flat by default", main.load_look() == "flat" and r.Rlook_get() in (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))
 for chosen, expected in (("glass", (r.R_LOOK_RAVEN_GLASS_DARK, r.R_LOOK_RAVEN_GLASS_LIGHT)), ("native", (r.R_LOOK_NATIVE_DARK, r.R_LOOK_NATIVE_LIGHT)), ("flat", (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))):

@@ -1905,6 +1905,7 @@ class App:
         size = tuple(self.window_size())
         if size != self.watched_size:
             self.watched_size = size
+            ui.later(0.25, ui.fit_editors)  # the fields have another width: their height follows
             if self.dialogs:
                 self.resize_dialogs(*size)
 
@@ -1928,6 +1929,7 @@ class App:
 
     def _on_resize(self, window, width, height, user=None) -> None:
         self.watched_size = (width, height)
+        ui.later(0.25, ui.fit_editors)
         """The PDF is drawn again at every width while the window is dragged, which is slow: the
         viewer is hidden while the size changes and shown once it has been still for a moment."""
         self.resize_dialogs(width, height)
