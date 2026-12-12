@@ -586,3 +586,21 @@ def _time_display(hhmm: str) -> str:
 def _time_choices() -> list[str]:
     """The times offered in the list: every half hour from 7:00 ص to 9:00 م."""
     return [_time_display(f"{h:02d}:{m:02d}") for h in range(7, 22) for m in (0, 30) if (h, m) != (21, 30)]
+
+
+_TASHKEEL_RE = re.compile("[ً-ْـ]")
+
+
+def _fold_arabic(text: str) -> str:
+    """For finding: no case, no diacritics, one kind of alef, ya and ta marbuta."""
+    text = _TASHKEEL_RE.sub("", text or "").lower()
+    return text.translate(str.maketrans("أإآىة", "ااايه"))
+
+
+def _article_matches(article, query: str) -> bool:
+    """Every word of the query is somewhere in the topic (title, text, decision, references or target)."""
+    words = _fold_arabic(query).split()
+    if not words:
+        return True
+    haystack = _fold_arabic(" ".join(getattr(article, attr, "") or "" for attr, _ in _SEARCH_FIELDS))
+    return all(word in haystack for word in words)

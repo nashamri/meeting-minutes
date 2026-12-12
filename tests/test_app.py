@@ -14,6 +14,7 @@ import raven as r
 import app as appmodule
 import logic
 import main
+from models import Article
 from typst_io import read_meeting
 
 failures: list[str] = []
@@ -279,6 +280,24 @@ check("a suggestion replaces the word", meeting.articles[1].body != old_body and
       meeting.articles[1].body)
 app.close_dialog(app.dialogs[-1])
 frames(30)
+
+# --- filtering the topics of the open meeting
+check("finding ignores diacritics, alef forms and case", logic._article_matches(Article(title="ترقيةُ أستاذ Smith"), "ترقيه استاذ smith"))
+check("every word has to be there", not logic._article_matches(Article(title="ترقية أستاذ"), "ترقية دكتور"))
+extra = Article(title="موضوع فريد للتصفية", body="x")
+meeting.articles.append(extra)
+app.switch_tab(appmodule.ARTICLES)
+app.build_articles()
+total = len(meeting.articles)
+visible = lambda a: r.Rwidget_get_visibility(app.rows[id(a)]["card"]) == r.R_VISIBLE
+click("filter-toggle")
+type_into("filter-field", "فريد")
+check("the filter shows only the match", [visible(a) for a in meeting.articles].count(True) == 1 and visible(extra))
+check("and counts them", r.Rlabel_get_text(app.filter_count).startswith("1 "), r.Rlabel_get_text(app.filter_count))
+click("filter-toggle")
+check("switching it off shows every topic", all(visible(a) for a in meeting.articles) and app.filter_text == "")
+meeting.articles.remove(extra)
+app.build_articles()
 
 # --- search, palette
 app.open_search()

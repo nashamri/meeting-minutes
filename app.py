@@ -108,6 +108,8 @@ class App:
         self.pdf_path: Path | None = None
         self.history: list[tuple[str, str, str]] = []
         self.expanded: set[int] = set()
+        self.filter_open = False  # the filter of the topics of the open meeting
+        self.filter_text = ""
         self.check_status: dict[int, int] = {}
         self.spell_all_status: str | None = None
         self.dialogs: list[int] = []
@@ -566,17 +568,52 @@ class App:
         if self.spell_all_status:
             role = r.R_COLOR_SUCCESS if self.spell_all_status == "clean" else r.R_COLOR_WARNING
             r.Rwidget_set_color(spell, r.R_COLOR_ACCENT, *ui.color(role))
+        finder = ui.button("", self.toggle_filter, icon_name="search", style="primary" if self.filter_open else "flat",
+                           tooltip="تصفية مواضيع هذا الاجتماع", name="filter-toggle")
         templates = ui.button("", None, icon_name="star", style="flat", tooltip="إضافة من قالب", name="templates")
         self._on_click(templates, lambda: self.templates_menu(templates))
         ui.add(page, ui.hbox(
-            self.title("المواضيع"), ui.spacer(), spell, templates,
+            self.title("المواضيع"), ui.spacer(), finder, spell, templates,
             ui.button("إضافة موضوع", self.add_article, icon_name="add", name="add-article", tooltip="Ctrl+N"),
         ))
+        self.filter_count = None
+        if self.filter_open:
+            self.filter_count = self.muted("")
+            field = ui.text_input(self.filter_text, self.set_filter, placeholder="اكتب كلمات من عنوان الموضوع أو نصه أو قراره...", fill=1, name="filter-field")
+            ui.add(page, ui.hbox(field, self.filter_count, spacing=8))
         self.rows = {}
         if not self.meeting.articles:
             ui.add(page, self.muted("لا توجد مواضيع بعد. اضغط + لإضافة موضوع."))
         for index, article in enumerate(self.meeting.articles):
             ui.add(page, self.article_row(index, article))
+        self.apply_filter()
+
+    def toggle_filter(self) -> None:
+        self.filter_open = not self.filter_open
+        if not self.filter_open:
+            self.filter_text = ""
+        self.build_articles()
+        if self.filter_open:
+            r.Rwidget_focus(r.Rwidget_find(self.window, "filter-field"))
+
+    def set_filter(self, text: str) -> None:
+        self.filter_text = text
+        self.apply_filter()
+
+    def apply_filter(self) -> None:
+        """Hides the topics that do not match; they keep their numbers and are still there."""
+        articles = self.meeting.articles
+        query = self.filter_text if self.filter_open else ""
+        shown = 0
+        for article in articles:
+            row = self.rows.get(id(article))
+            if row is None:
+                continue
+            match = logic._article_matches(article, query)
+            shown += match
+            r.Rwidget_set_visibility(row["card"], r.R_VISIBLE if match else r.R_COLLAPSED)
+        if self.filter_count is not None and r.Rwidget_is_valid(self.filter_count):
+            r.Rlabel_set_text(self.filter_count, f"{shown} من {len(articles)}" if query.strip() else "")
 
     def article_title(self, index: int, article: Article) -> str:
         return f"{index + 1}. {(article.title or f'موضوع جديد {index + 1}').strip()}".replace("\n", " ")
@@ -684,6 +721,7 @@ class App:
 
     def add_article(self) -> None:
         article = Article()
+        self.filter_text = ""  # a new topic is empty: it would be hidden by the filter
         self.meeting.articles.append(article)
         self.expanded.add(id(article))
         self.build_articles()
@@ -1613,6 +1651,9 @@ class App:
             if str(hit.meeting_path) != "." and hit.meeting_path != self.loaded_path:
                 if not self.open_meeting_at(hit.meeting_path):
                     return
+            if self.filter_open and self.filter_text:
+                self.filter_text = ""
+                self.build_articles()
             self.switch_tab(ARTICLES)
             if hit.article_index < len(self.meeting.articles):
                 article = self.meeting.articles[hit.article_index]
