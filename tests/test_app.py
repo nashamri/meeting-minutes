@@ -206,6 +206,16 @@ check("the editor shows a marker instead", "⟦جدول 1⟧" in shown and "#tab
 r.Rtext_editor_set_cursor(find("body-0"), 0, 0)
 type_into("body-0", "مقدمة ")
 check("editing keeps the table", article.body.startswith("مقدمة ") and "[خلية]" in article.body, article.body)
+# a double click on the mark of a table opens it
+check("the table is listed under the description", find("edit-table-0-0") != r.R_INVALID_ID)
+editor = find("body-0")
+shown = r.Rtext_editor_get_text(editor).split("\n")
+marker_line = next(i for i, line in enumerate(shown) if "⟦جدول 1⟧" in line)
+r.Rtext_editor_set_cursor(editor, marker_line, 2)
+opened_before = len(app.dialogs)
+app.edit_table_at_cursor(article, editor)
+check("the table under the cursor is opened for editing", len(app.dialogs) == opened_before + 1)
+click("table-save")
 # the table editor: widths of the view, and the height of the cells
 click("edit-table-0-0")
 before = r.Rwidget_get_rect(find("cell-0"))

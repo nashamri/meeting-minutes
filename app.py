@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -815,33 +816,62 @@ class App:
 
         tool = lambda icon_name, tip, action: ui.button("", action, icon_name=icon_name, style="flat", tooltip=tip, name=f"{icon_name}-{index}")
         ui.add(box, ui.text_input(article.title, set_title, placeholder="العنوان", spell=True, name=f"title-{index}"))
-        ui.add(box, heading(
+
+        # the description with its tools and its tables: one card
+        tables = find_tables(article.body)
+        toolbar = heading(
             "الوصف والمناقشة", "file",
             tool("bold", "غامق", lambda: self.wrap_selection(body_editor, "*", "*")),
             tool("italic", "مائل", lambda: self.wrap_selection(body_editor, "_", "_")),
             tool("list", "قائمة نقطية", lambda: self.prefix_lines(body_editor, "- ")),
             tool("list-ordered", "قائمة مرقمة", lambda: self.prefix_lines(body_editor, "+ ")),
             tool("link", "رابط", lambda: self.insert_link(body_editor)),
+            ui.button("جدول", lambda: self.table_editor(article, None), icon_name="add", style="flat",
+                      tooltip="إضافة جدول. وللتعديل: انقر مرتين على علامة الجدول في النص", name=f"add-table-{index}"),
             tool("check", "التدقيق الإملائي", lambda: self.spell_check(article)),
-        ))
-        ui.add(box, body_editor)
+        )
+        description = [toolbar, body_editor]
+        if tables:
+            # only when there are tables: a line of them under the text
+            chips = [self.muted("الجداول:")]
+            for number, table in enumerate(tables):
+                rows = max(1, len(table.cells) // max(1, table.columns))
+                chips.append(ui.button(f"جدول {number + 1} · {rows}×{table.columns}", lambda n=number: self.table_editor(article, n),
+                                       icon_name="edit", style="flat", tooltip="تعديل الجدول", name=f"edit-table-{index}-{number}"))
+            description.append(ui.hbox(*chips, spacing=4))
+        ui.add(box, ui.border(ui.vbox(*description, spacing=6), padding=8, radius=8, outline=ui.color(r.R_COLOR_SEPARATOR)))
 
-        tables = find_tables(article.body)
-        ui.add(box, heading(f"الجداول ({len(tables)})", "menu",
-                            ui.button("إضافة جدول", lambda: self.table_editor(article, None), icon_name="add", name=f"add-table-{index}")))
-        for number, table in enumerate(tables):
-            rows = max(1, len(table.cells) // max(1, table.columns))
-            ui.add(box, ui.hbox(
-                ui.label(f"الجدول {number + 1} — {rows}×{table.columns}"), ui.spacer(),
-                ui.button("تعديل", lambda n=number: self.table_editor(article, n), icon_name="edit", style="flat", name=f"edit-table-{index}-{number}"),
-            ))
+        # a double click on the mark of a table opens it
+        def on_body_event(event):
+            if event.type == r.R_EVENT_MOUSE_DOWN and event.button == r.R_MOUSE_LEFT and event.clicks == 2:
+                ui.post(lambda: self.edit_table_at_cursor(article, body_editor))
+            return False
+
+        ui.on_event(body_editor, on_body_event)
+
+        # the decision and what it rests on: another card; the related party is a line
+        cards = []
         for text, icon_name, attr in (("القرار / التوصية", "check-circle", "decision"), ("مستند القرار", "copy", "legal_refs")):
-            ui.add(box, heading(text, icon_name))
-            ui.add(box, ui.editor(getattr(article, attr), lambda t, f=attr: setattr(article, f, t),
-                                  min_rows=2, chars_per_row=chars, name=f"{attr}-{index}"))
-        ui.add(box, heading("الجهة ذات العلاقة", "user"))
-        ui.add(box, ui.combo(self.known_targets(), article.target, lambda t: setattr(article, "target", t),
-                             editable=True, name=f"target-{index}"))
+            cards.append(heading(text, icon_name))
+            cards.append(ui.editor(getattr(article, attr), lambda t, f=attr: setattr(article, f, t),
+                                   min_rows=2, chars_per_row=chars - 6, name=f"{attr}-{index}"))
+        ui.add(box, ui.border(ui.vbox(*cards, spacing=6), padding=8, radius=8, outline=ui.color(r.R_COLOR_SEPARATOR)))
+        ui.add(box, ui.hbox(
+            ui.icon("user", size=16, role=r.R_COLOR_ACCENT), ui.label("الجهة ذات العلاقة"),
+            ui.combo(self.known_targets(), article.target, lambda t: setattr(article, "target", t),
+                     editable=True, fill=1, name=f"target-{index}"),
+            spacing=8,
+        ))
+
+    def edit_table_at_cursor(self, article: Article, editor: int) -> None:
+        """The table whose mark is on the line of the cursor (a double click on it) is edited."""
+        line, _column = r.Rtext_editor_get_cursor(editor)
+        lines = (r.Rtext_editor_get_text(editor) or "").split("\n")
+        if not 0 <= line < len(lines):
+            return
+        found = re.search(r"⟦جدول (\d+)⟧", lines[line])
+        if found:
+            self.table_editor(article, int(found.group(1)) - 1)
 
     def add_article(self) -> None:
         article = Article()
