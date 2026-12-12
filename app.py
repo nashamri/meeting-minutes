@@ -263,9 +263,13 @@ class App:
         ui._handlers[("click", widget)] = function
         r.Rbutton_set_clicked_callback(widget, ui._click_cb)
 
+    def active_count(self) -> int:
+        """The topics that are in the minutes: the withdrawn ones are not counted."""
+        return sum(1 for a in self.meeting.articles if not a.withdrawn)
+
     def _build_tabs(self) -> None:
         ui.clear(self.tab_bar)
-        count = len(self.meeting.articles)
+        count = self.active_count()
         for index, (text, icon_name) in enumerate(TABS):
             if index == ARTICLES and count:
                 text = f"{text} ({count})"
@@ -284,7 +288,7 @@ class App:
     def _periodic(self) -> None:
         if self.is_dirty() != self.header_dirty:
             self._build_header()
-        if len(self.meeting.articles) != self.tab_count:
+        if self.active_count() != self.tab_count:
             self._build_tabs()
         ui.prune()
 
@@ -845,7 +849,7 @@ class App:
         r.Rwidget_scroll_into_view(self.rows[id(article)]["card"])
 
     def build_tabs_if_needed(self) -> None:
-        if len(self.meeting.articles) != self.tab_count:
+        if self.active_count() != self.tab_count:
             self._build_tabs()
 
     def refresh_articles(self) -> None:

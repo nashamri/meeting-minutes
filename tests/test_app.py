@@ -390,9 +390,11 @@ back = typst_io.read_meeting(folder_w)
 check("and it comes back withdrawn", [a.withdrawn for a in back.articles] == [False, True, False] and back.articles[1].title == "الثاني", [(a.title, a.withdrawn) for a in back.articles])
 typst_io.write_meeting(back, folder_w)
 check("saving again keeps the file of a withdrawn topic", len(list((folder_w / "articles").glob("*.typ"))) == 3)
+check("the tab counts only the topics in the minutes", (app._periodic(), app.tab_count)[1] == 2, app.tab_count)
 app.undo()
 check("undo brings it back to the minutes", not a2.withdrawn and find("withdrawn-1") == r.R_INVALID_ID)
 check("a hand-commented include with spaces is read", typst_io._extract_article_includes('#include "articles/a.typ"\n  //   #include "articles/b.typ"\n') == [("a.typ", False), ("b.typ", True)])
+check("and counts all three again after undo", (app._periodic(), app.tab_count)[1] == 3, app.tab_count)
 
 # --- the look of the controls
 check("the look is flat by default", main.load_look() == "flat" and r.Rlook_get() in (r.R_LOOK_RAVEN_DARK, r.R_LOOK_RAVEN_LIGHT))
