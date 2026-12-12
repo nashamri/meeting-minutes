@@ -2,7 +2,6 @@ from dataclasses import dataclass, field
 
 
 ATTENDANCE_OPTIONS = ["حاضر", "حضرت", "لم يحضر", "لم تحضر"]
-ROLE_OPTIONS = ["رئيساً", "عضواً", "أميناً"]
 
 
 @dataclass

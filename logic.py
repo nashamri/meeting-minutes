@@ -1,6 +1,5 @@
-"""The parts of the original webapp.py that have no interface code: Arabic number,
-date and time phrases, table placeholders, meeting folders, search, update check.
-Copied verbatim, so that meetings are written and read exactly as before."""
+"""What the interface does not draw: Arabic number, date and time phrases, table
+placeholders, meeting folders, search, the update check."""
 
 import hashlib
 import re
@@ -67,8 +66,7 @@ def _display_to_body(display: str, sources: dict[int, str]) -> str:
 
 
 def _meeting_fingerprint(m: Meeting) -> str:
-    # ui.select with with_input=True can push None into bound string fields
-    # when empty. Coerce defensively so the join never trips on a None.
+    # fields may hold None: coerce, so the join never trips on it
     parts: list[str] = [
         m.name or "",
         m.number or "",
@@ -557,8 +555,8 @@ def _fetch_latest_release_blocking() -> dict | None:
     Runs synchronously — call via asyncio.to_thread.
 
     Uses certifi's CA bundle explicitly because Nix-built Pythons
-    (and some PyInstaller-packaged Pythons) don't pick up the system
-    bundle, which makes the default ssl context reject every HTTPS cert.
+    don't pick up the system bundle, which makes the default ssl context
+    reject every HTTPS cert.
     Falls back to the default context if certifi isn't installed.
     """
     import json

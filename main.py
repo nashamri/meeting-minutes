@@ -3,7 +3,7 @@ import importlib.metadata
 import json
 import os
 import platform
-import sys
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -59,18 +59,34 @@ def _load_config() -> dict:
         return {}
     try:
         data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError:
+        return {}
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        _keep_broken_config()
         return {}
     return data if isinstance(data, dict) else {}
 
 
-def _save_config(data: dict) -> None:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+def _keep_broken_config() -> None:
+    """A file that cannot be read is copied aside before the next save replaces it: the templates in it are not lost."""
     try:
-        os.chmod(CONFIG_FILE, 0o600)
+        aside = CONFIG_FILE.with_name(f"{CONFIG_FILE.name}.broken-{int(CONFIG_FILE.stat().st_mtime)}")
+        if not aside.exists():
+            shutil.copy2(CONFIG_FILE, aside)
     except OSError:
         pass
+
+
+def _save_config(data: dict) -> None:
+    """Written to a file beside it and then moved over it: a crash leaves the old settings, not half of the new."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    try:
+        os.chmod(temporary, 0o600)
+    except OSError:
+        pass
+    os.replace(temporary, CONFIG_FILE)
 
 
 def load_theme() -> str | None:
@@ -449,8 +465,7 @@ def _read_version() -> str:
         return importlib.metadata.version(APP_NAME)
     except importlib.metadata.PackageNotFoundError:
         pass
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    pyproject = base / "pyproject.toml"
+    pyproject = Path(__file__).resolve().parent / "pyproject.toml"
     try:
         with pyproject.open("rb") as f:
             return tomllib.load(f)["project"]["version"]

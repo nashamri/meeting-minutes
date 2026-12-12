@@ -15,11 +15,11 @@ packaging/linux/build.sh     # dist/meeting-minutes-x86_64.AppImage, built on Li
 
 | | |
 |---|---|
-| `app.py` | the interface (replaces `webapp.py`) |
+| `app.py` | the interface |
 | `rvui.py` | a small layer over Raven's Python binding |
-| `logic.py` | the parts of `webapp.py` without interface code, copied verbatim |
-| `main.py` | unchanged but for the two lines that start the interface |
-| `models.py`, `typst_*.py` | unchanged |
+| `logic.py` | what the interface does not draw: Arabic dates and numbers, meeting folders, search, update check |
+| `main.py` | settings and templates (the config file), and the start of the app |
+| `models.py`, `typst_*.py` | the meeting, and reading and writing it as Typst |
 | `spell_check.py` | spell check with the native Hunspell library and the same Arabic dictionary |
 | `underline.py` | underlines misspelled words while typing, with that checker |
 | `shell.nix` | Linux: Raven with our patches, Python, typst |

@@ -22,7 +22,7 @@ from pathlib import Path
 # signs, which are trimmed from the ends of each run.
 _ARABIC_WORD_RE = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿ]+")
 
-_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+_ROOT = Path(__file__).resolve().parent
 _DICTIONARY = _ROOT / "assets" / "dictionaries" / "ar"
 
 _lock = threading.Lock()  # a Hunspell object is used by one thread at a time

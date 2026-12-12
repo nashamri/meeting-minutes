@@ -1,4 +1,4 @@
-"""The meeting minutes interface, drawn by Raven. Replaces webapp.py."""
+"""The meeting minutes interface, drawn by Raven."""
 
 from __future__ import annotations
 
@@ -69,7 +69,6 @@ from typst_tables import (
     append_table_to_body,
     cell_from_readable,
     cell_readable,
-    columns_to_css,
     find_tables,
     new_table,
     remove_column,
@@ -1710,6 +1709,14 @@ class App:
         self.mark_clean()
         self.notify(f"اجتماع جديد من القالب: {template.get('name', '')}", "positive")
 
+    def open_after_asking(self, source: Path) -> None:
+        """Opens a meeting; if the one open has changes not saved, asks first: they would be lost."""
+        if not self.is_dirty():
+            self.open_meeting_at(source)
+            return
+        self.confirm("تغييرات غير محفوظة", "يوجد اجتماع بتغييرات غير محفوظة. سيُستبدل بالاجتماع الذي ستفتحه. هل تريد المتابعة؟",
+                     "فتح دون حفظ", lambda: self.open_meeting_at(source))
+
     def open_meeting_at(self, source: Path) -> bool:
         resolved = logic._resolve_meeting_dir(source)
         if resolved is None:
@@ -1742,7 +1749,7 @@ class App:
     def open_meeting(self) -> None:
         source = self.choose_folder(load_meetings_root())
         if source is not None:
-            self.open_meeting_at(source)
+            self.open_after_asking(source)
 
     def destination(self) -> Path | None:
         m = self.meeting
@@ -2145,7 +2152,7 @@ class App:
         for path in [p for p in recents if not logic._is_meeting_dir(p)]:
             remove_recent_meeting(path)
         entries = [
-            (logic._meeting_label_for_path(p), "", lambda x=p: self.open_meeting_at(x), lambda x=p: remove_recent_meeting(x))
+            (logic._meeting_label_for_path(p), "", lambda x=p: self.open_after_asking(x), lambda x=p: remove_recent_meeting(x))
             for p in load_recent_meetings()
         ]
         self.picker("الاجتماعات الأخيرة", "ابحث في الاجتماعات الأخيرة...", entries,
@@ -2242,10 +2249,19 @@ class App:
 
         def open_meeting(path, index=None):
             self.close_dialog(card)
-            # another meeting is loaded from disk; the open one keeps its unsaved edits
+            # another meeting is loaded from disk (after asking, if the open one has unsaved edits)
             if str(path) != "." and path != self.loaded_path:
-                if not self.open_meeting_at(path):
+                if self.is_dirty():
+                    self.confirm("تغييرات غير محفوظة", "يوجد اجتماع بتغييرات غير محفوظة. سيُستبدل بالاجتماع الذي ستفتحه. هل تريد المتابعة؟",
+                                 "فتح دون حفظ", lambda: show(path, index, load=True))
                     return
+                show(path, index, load=True)
+                return
+            show(path, index, load=False)
+
+        def show(path, index, load):
+            if load and not self.open_meeting_at(path):
+                return
             if self.filter_open and self.filter_text:
                 self.filter_text = ""
                 self.build_articles()

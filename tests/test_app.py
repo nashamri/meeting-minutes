@@ -822,6 +822,47 @@ if menu_item("spelling.learn") != r.R_INVALID_ID:
 
 errors = [m for _t, m, k in app.history if "Error" in m]
 check("no handler raised", not errors, errors)
+# --- opening a meeting over unsaved changes asks first
+other = search_root / "المجلس العلمي" / "1447" / "02" / "المحضر"
+app.reset_blank()
+meeting.name = "تغيير غير محفوظ"
+app.open_after_asking(other)
+frames()
+check("opening over unsaved changes asks", bool(app.dialogs) and meeting.name == "تغيير غير محفوظ")
+click("confirm-ok")
+frames()
+check("after confirming, the other meeting is open", meeting.name == "المجلس العلمي" and meeting.number_num == "02", (meeting.name, meeting.number_num))
+app.open_after_asking(search_root / "المجلس العلمي" / "1447" / "10" / "المحضر")
+frames()
+check("a clean meeting is replaced without asking", not app.dialogs and meeting.number_num == "10", meeting.number_num)
+
+# --- the settings file is never half written, and one that cannot be read is kept
+saved_config = main.CONFIG_FILE.read_text(encoding="utf-8") if main.CONFIG_FILE.exists() else None
+main.CONFIG_FILE.write_text("{ not json", encoding="utf-8")
+main.save_theme("dark")
+broken = list(main.CONFIG_DIR.glob("config.json.broken-*"))
+check("a broken settings file is kept aside", len(broken) == 1 and broken[0].read_text(encoding="utf-8") == "{ not json", broken)
+check("the new settings are whole and no temporary file stays", main.load_theme() == "dark" and not list(main.CONFIG_DIR.glob("*.tmp")))
+for old in broken:
+    old.unlink()
+if saved_config is None:
+    main.CONFIG_FILE.unlink()
+else:
+    main.CONFIG_FILE.write_text(saved_config, encoding="utf-8")
+
+# --- saving a meeting keeps what it did not write
+safe = Path(tempfile.mkdtemp()) / "m"
+two = _Meeting(name="ن", number_num="1", academic_year="1", date="1 / 1 / 2026", time_digital="10:00")
+two.articles = [Article(title="باق"), Article(title="ذاهب")]
+typst_io.write_meeting(two, safe)
+(safe / "articles" / "ملاحظات.typ").write_text("// mine", encoding="utf-8")
+two.articles.pop()
+typst_io.write_meeting(two, safe)
+names = sorted(p.name for p in (safe / "articles").iterdir())
+check("a file of a topic that is gone is removed", not any("ذاهب" in n for n in names), names)
+check("a file put there by hand stays", "ملاحظات.typ" in names, names)
+check("no temporary file stays", not list(safe.rglob("*.tmp")))
+
 r.Rshutdown()
 print(f"{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

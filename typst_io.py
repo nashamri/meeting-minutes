@@ -1,12 +1,12 @@
+import os
 import re
 import shutil
-import sys
 from pathlib import Path
 
 from main import load_font, load_font_size, load_title_font, load_title_size
 from models import Article, Meeting, Member
 
-_RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+_RESOURCE_ROOT = Path(__file__).resolve().parent
 _LIB_TEMPLATE_DIR = _RESOURCE_ROOT / "assets" / "meeting_template" / "lib"
 
 
@@ -64,9 +64,7 @@ def _render_constants(meeting: Meeting) -> str:
 
 
 def _render_article(article: Article) -> str:
-    # ui.select(with_input=True) can push None into the bound target field
-    # when the input is cleared; without coercion that would render as the
-    # literal string "None" in the PDF.
+    # a cleared field may hold None, which would be written as the word "None"
     target = (article.target or "").strip()
     return (
         '#import "../lib/topics.typ": topic\n'
@@ -88,9 +86,7 @@ def _render_article(article: Article) -> str:
 
 
 def _render_main(meeting: Meeting, article_filenames: list[str]) -> str:
-    # ui.select(...).bind_value(member, "attendance") (and other bindings)
-    # can push None into Member fields when cleared; without coercion that
-    # renders as the literal "None" in the PDF.
+    # a cleared field may hold None, which would be written as the word "None"
     def _f(value) -> str:
         return (value or "").strip()
 
@@ -141,15 +137,27 @@ def _render_main(meeting: Meeting, article_filenames: list[str]) -> str:
     )
 
 
+def _write_text(path: Path, text: str) -> None:
+    """Written to a file beside it and then moved over it: a failure leaves the old file, never half of the new."""
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, path)
+
+
+# the names the app gives the files of the topics (01_title.typ, and article-01.typ of its older versions):
+# only these are removed when a topic goes, so a file put there by hand stays
+_OWN_ARTICLE_FILE = re.compile(r"^(\d{2,}_.+|article-\d+)\.typ$")
+
+
 def write_meeting(meeting: Meeting, dest_dir: Path) -> Path:
     """Materialize the meeting as a Typst project at dest_dir.
 
     Creates dest_dir if missing. Always overwrites generated files
-    (main.typ, lib/constants.typ, articles/article-NN.typ). Copies static
-    lib/ assets (setup.typ, topics.typ, letters.typ, images) from the
-    bundled template the first time; subsequent saves leave them alone so
-    user customizations are preserved. Stale article files matching the
-    article-NN.typ pattern that are no longer in the model are removed.
+    (main.typ, lib/constants.typ, articles/NN_title.typ) and the .typ files
+    of lib/ (setup.typ, topics.typ, letters.typ), so that improvements to
+    the template reach saved meetings; other files of lib/ (images) are
+    copied the first time only. Every file is written whole or not at all,
+    the new ones first; the files of topics that are gone are removed last.
 
     Returns dest_dir.
     """
@@ -174,23 +182,23 @@ def write_meeting(meeting: Meeting, dest_dir: Path) -> Path:
     for p in lib_dir.rglob("*"):
         if p.is_file():
             p.chmod(p.stat().st_mode | 0o200)
-    (lib_dir / "constants.typ").write_text(_render_constants(meeting), encoding="utf-8")
+    _write_text(lib_dir / "constants.typ", _render_constants(meeting))
 
     articles_dir = dest_dir / "articles"
     articles_dir.mkdir(exist_ok=True)
     article_filenames = [
         _article_filename(i, art.title) for i, art in enumerate(meeting.articles)
     ]
+    for filename, article in zip(article_filenames, meeting.articles):
+        _write_text(articles_dir / filename, _render_article(article))
+
+    _write_text(dest_dir / "main.typ", _render_main(meeting, article_filenames))
+
+    # the old files go last: if anything above failed, nothing was lost
     keep = set(article_filenames)
     for old in articles_dir.glob("*.typ"):
-        if old.name not in keep:
+        if old.name not in keep and _OWN_ARTICLE_FILE.match(old.name):
             old.unlink()
-    for filename, article in zip(article_filenames, meeting.articles):
-        (articles_dir / filename).write_text(_render_article(article), encoding="utf-8")
-
-    (dest_dir / "main.typ").write_text(
-        _render_main(meeting, article_filenames), encoding="utf-8"
-    )
 
     return dest_dir
 

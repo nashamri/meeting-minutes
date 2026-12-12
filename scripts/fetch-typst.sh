@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download a pinned typst release and place it under vendor/typst/<plat>/.
-# The PyInstaller spec picks it up and ships it inside the app bundle.
+# The packaging scripts pick it up and ship it with the app.
 #
 # Usage:
 #   scripts/fetch-typst.sh                        # auto-detect host triple
