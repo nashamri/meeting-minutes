@@ -498,8 +498,9 @@ class App:
         problems = self.front_problems()
         for key, mark in marks.items():
             problem = problems.get(key)
-            badly_written = key in ("date", "time") or (key == "number" and (self.meeting.number_num or "").strip())
-            shown = problem if problem and (self.show_errors or badly_written) else None
+            # an empty field is shown as missing only once a save was refused; a field written badly, at once
+            missing = bool(problem) and problem.endswith(("مطلوب", "مطلوبة"))
+            shown = problem if problem and (self.show_errors or not missing) else None
             r.Rborder_set_outline(mark["outer"], 1.5 if shown else 0.0, *ui.color(r.R_COLOR_DANGER))
             r.Rlabel_set_text(mark["note"], shown or mark["info"])
             r.Rlabel_set_color(mark["note"], *ui.color(r.R_COLOR_DANGER if shown else r.R_COLOR_TEXT_PLACEHOLDER))
@@ -1314,13 +1315,7 @@ class App:
         if self.loaded_path is not None and self.loaded_path.exists():
             self.open_external(self.loaded_path)
             return
-        destination = self.destination()
-        if destination is None:
-            return
-        if destination.exists():
-            self.open_external(destination)
-        else:
-            self.notify("لم يُحفظ الاجتماع بعد.", "negative")
+        self.notify("لم يُحفظ الاجتماع بعد.", "negative")
 
     # --- PDF -----------------------------------------------------------------
 

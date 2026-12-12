@@ -93,6 +93,8 @@ meeting = app.meeting
 
 # --- front matter
 check("starts clean", not app.is_dirty())
+fresh_notes = {k: r.Rlabel_get_text(m["note"]) for k, m in app.marks.items()}
+check("a new form shows no complaints", not any("مطلوب" in t or "لم أفهم" in t or "اكتب" in t for t in fresh_notes.values()), fresh_notes)
 # the picker starts on today: choosing today must still fill the empty field
 check("the date starts empty", meeting.date == "", meeting.date)
 click("datepick")
