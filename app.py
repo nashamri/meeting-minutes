@@ -1934,22 +1934,37 @@ class App:
             r.Rwidget_set_size(card, new_width, new_height)
 
     def _on_resize(self, window, width, height, user=None) -> None:
+        """The PDF is drawn again at every width while the window is dragged, which is slow: the viewer
+        is put away while the size changes, and the placeholder takes its place, as wide as the window;
+        the viewer is back once the size has been still for a moment."""
         self.watched_size = (width, height)
         ui.later(0.25, ui.fit_editors)
-        """The PDF is drawn again at every width while the window is dragged, which is slow: the
-        viewer is hidden while the size changes and shown once it has been still for a moment."""
         self.resize_dialogs(width, height)
         view = getattr(self, "pdf_view", None)
         if view is None or not r.Rwidget_is_valid(view) or self.active_tab != PDF:
             return
-        if r.Rwidget_get_visibility(view) == r.R_VISIBLE:
-            r.Rwidget_set_visibility(view, r.R_HIDDEN)
+        if r.Rwidget_get_visibility(view) != r.R_COLLAPSED:
+            r.Rwidget_set_visibility(view, r.R_COLLAPSED)
+        now = time.monotonic()
+        if now - getattr(self, "skeleton_at", 0.0) > 0.05:  # (made again for the new width, not at every pixel)
+            self.skeleton_at = now
+            self.drop_resize_skeleton()
+            holder = ui.vbox(*self.skeleton_items(), spacing=12, fill=1)
+            self.resize_skeleton = holder
+            ui.add(self.page_boxes[PDF], holder)
         if self.resize_timer is not None:
             r.Rtimer_destroy(self.resize_timer)
         self.resize_timer = r.Rtimer_create(0.25, False, self._resize_done_cb)
 
+    def drop_resize_skeleton(self) -> None:
+        holder = getattr(self, "resize_skeleton", None)
+        if holder is not None and r.Rwidget_is_valid(holder):
+            r.Rwidget_destroy(holder)
+        self.resize_skeleton = None
+
     def _resize_done(self) -> None:
         self.resize_timer = None
+        self.drop_resize_skeleton()
         view = getattr(self, "pdf_view", None)
         if view is not None and r.Rwidget_is_valid(view):
             r.Rwidget_set_visibility(view, r.R_VISIBLE)
@@ -1965,13 +1980,8 @@ class App:
         ui.add(page, view)
         self.pdf_view = view
 
-    def show_export_skeleton(self) -> None:
-        """While the PDF is made: a page with the places of a heading, lines and a table, each one shimmering."""
-        page = self.page_boxes[PDF]
-        ui.clear(page)
-        for texture in self.textures:
-            r.Rtexture_destroy(texture)
-        self.textures = []
+    def skeleton_items(self) -> list[int]:
+        """A page with the places of a heading, lines and a table, each one shimmering, as wide as the window lets it be."""
         dark = load_theme() == "dark"
         base = (0.22, 0.23, 0.26, 1.0) if dark else (0.88, 0.89, 0.91, 1.0)
         light = (0.34, 0.35, 0.39, 1.0) if dark else (0.97, 0.97, 0.98, 1.0)
@@ -2002,8 +2012,17 @@ class App:
             padding=26, radius=4, background=ui.color(r.R_COLOR_PANEL), outline=ui.color(r.R_COLOR_SEPARATOR),
             width=paper, name="export-skeleton", halign=r.R_HALIGN_CENTER,
         )
-        ui.add(page, self.muted("جارٍ إنشاء الملف…", halign=r.R_HALIGN_CENTER))
-        ui.add(page, sheet)
+        return [self.muted("جارٍ إنشاء الملف…", halign=r.R_HALIGN_CENTER), sheet]
+
+    def show_export_skeleton(self) -> None:
+        """While the PDF is made: the placeholder in the place of the preview."""
+        page = self.page_boxes[PDF]
+        ui.clear(page)
+        for texture in self.textures:
+            r.Rtexture_destroy(texture)
+        self.textures = []
+        for item in self.skeleton_items():
+            ui.add(page, item)
 
     def print_pdf(self, path: Path) -> None:
         if sys.platform == "win32":

@@ -456,8 +456,9 @@ if r.Rpdf_is_available():
     frames()
     app._on_resize(app.window, 900, 700)  # what the window calls when its size changes (not done by a headless window)
     frames(3)
-    check("the viewer is hidden while the window is resized", r.Rwidget_get_visibility(app.pdf_view) == r.R_HIDDEN)
-    check("and shown again once the size is still", until(lambda: r.Rwidget_get_visibility(app.pdf_view) == r.R_VISIBLE, 5))
+    check("the viewer is put away while the window is resized", r.Rwidget_get_visibility(app.pdf_view) == r.R_COLLAPSED)
+    check("and the placeholder of the page is shown instead", find("export-skeleton") != r.R_INVALID_ID)
+    check("and the viewer is back once the size is still, without the placeholder", until(lambda: r.Rwidget_get_visibility(app.pdf_view) == r.R_VISIBLE, 5) and find("export-skeleton") == r.R_INVALID_ID)
     # a click on a link of the PDF opens it: a fake xdg-open writes the address where the test can read it
     import os
     import stat
