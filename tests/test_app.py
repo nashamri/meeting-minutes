@@ -356,13 +356,29 @@ check("Esc closes the filter and shows every topic", not app.filter_open and app
 meeting.articles.remove(extra)
 app.build_articles()
 
+# --- the search of the meetings, without the screen
+from models import Meeting as _Meeting
+search_root = Path(tempfile.mkdtemp())
+for year, number, titles in (("1447", "02", ["ترقية الدكتور وائل", "مذكرة كلية الأداب"]), ("1447", "10", ["طلبات صرف بدل التميّز"]), ("1448", "01", ["ترقية أستاذ"])):
+    m = _Meeting(name="المجلس العلمي", number_num=number, academic_year=year, date="1 / 1 / 2026", time_digital="10:00")
+    m.articles = [Article(title=t, body="الطلاب والطالبات") for t in titles]
+    typst_io.write_meeting(m, search_root / "المجلس العلمي" / year / number / "المحضر")
+found = logic._search_articles(search_root, "ترقيه")
+check("search ignores alef and ya forms and ta marbuta", [h.article_title for h in found] == ["ترقية أستاذ", "ترقية الدكتور وائل"], [h.article_title for h in found])
+check("the newest meeting comes first", [h.meeting_label.split(" / ")[1:] for h in found] == [["1448", "01"], ["1447", "02"]], [h.meeting_label for h in found])
+check("every word has to be there", [h.article_title for h in logic._search_articles(search_root, "ترقية دكتور")] == ["ترقية الدكتور وائل"])
+check("the diacritics of the topic do not matter", len(logic._search_articles(search_root, "التميز")) == 1)
+hit = logic._search_articles(search_root, "طلاب")[0]
+check("the match is a piece of its own, in the snippet", any(match and "طلاب" in text for text, match in hit.pieces) and hit.field_label == "الوصف", hit.pieces)
+check("a search with no words finds nothing", logic._search_articles(search_root, "  ") == [])
+
 # --- search, palette
 app.open_search()
 type_into("search-field", "السطر")
 key(r.R_KEY_ENTER)
-check("search in this meeting", until(lambda: find("hit-0") != r.R_INVALID_ID, 5))
-click("scope-1")
-check("search in all meetings", until(lambda: find("hit-0") != r.R_INVALID_ID, 20))
+check("search finds the topic", until(lambda: find("hit-0") != r.R_INVALID_ID, 20))
+check("results are grouped under the meeting", find("open-meeting-0") != r.R_INVALID_ID)
+check("there is no scope choice any more", find("scope-0") == r.R_INVALID_ID and find("scope-1") == r.R_INVALID_ID)
 key(r.R_KEY_ESCAPE)
 frames(30)
 key(r.R_KEY_P, r.R_MOD_CTRL | r.R_MOD_SHIFT)

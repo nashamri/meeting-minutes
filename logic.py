@@ -379,6 +379,9 @@ class _SearchHit:
     article_title: str
     field_label: str  # which field matched, for the snippet caption
     snippet: str
+    # the snippet cut in pieces, (text, is_match): the matches are shown in bold
+    pieces: tuple = ()
+    withdrawn: bool = False
 
 
 # Article-level fields the search walks. Order matters: the first matching
@@ -392,40 +395,114 @@ _SEARCH_FIELDS: list[tuple[str, str]] = [
 ]
 
 
-def _make_snippet(text: str, query: str, width: int = 80) -> str:
-    """Window of `text` around the first occurrence of `query`, with ellipses
-    on either side when we trimmed and newlines flattened to spaces so the
-    snippet stays one line in the results list."""
+def _fold_with_map(text: str) -> tuple[str, list[int]]:
+    """_fold_arabic of the text, and for each character of the result where it was in the text."""
+    table = str.maketrans("أإآىة", "ااايه")
+    folded: list[str] = []
+    origin: list[int] = []
+    for index, char in enumerate(text or ""):
+        if _TASHKEEL_RE.match(char):
+            continue
+        folded.append(char.lower().translate(table) if len(char.lower()) == 1 else char)
+        origin.append(index)
+    return "".join(folded), origin
+
+
+def _find_words(text: str, words: list[str]) -> list[tuple[int, int]]:
+    """Where the words are in the text (start, end of the original), in order, without overlaps."""
+    folded, origin = _fold_with_map(text)
+    spans = []
+    for word in words:
+        start = folded.find(word)
+        while start >= 0:
+            spans.append((origin[start], origin[start + len(word) - 1] + 1))
+            start = folded.find(word, start + len(word))
+    spans.sort()
+    merged: list[tuple[int, int]] = []
+    for begin, end in spans:
+        if merged and begin <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((begin, end))
+    return merged
+
+
+def _make_pieces(text: str, words: list[str], width: int = 70) -> tuple[tuple[str, bool], ...]:
+    """A window of the text around the first match, as pieces (text, is_match); newlines are spaces."""
     flat = (text or "").replace("\n", " ")
-    idx = flat.lower().find(query.lower())
-    if idx < 0:
-        return flat[:width]
-    half = max(0, (width - len(query)) // 2)
-    start = max(0, idx - half)
-    end = min(len(flat), idx + len(query) + half)
-    prefix = "…" if start > 0 else ""
-    suffix = "…" if end < len(flat) else ""
-    return prefix + flat[start:end] + suffix
+    spans = _find_words(flat, words)
+    if not spans:
+        return ((flat[:width] + ("…" if len(flat) > width else ""), False),)
+    first_start, first_end = spans[0]
+    half = max(0, (width - (first_end - first_start)) // 2)
+    start = max(0, first_start - half)
+    end = min(len(flat), first_end + half)
+    pieces: list[tuple[str, bool]] = []
+    if start > 0:
+        pieces.append(("…", False))
+    at = start
+    for begin, stop in spans:
+        if stop <= start or begin >= end:
+            continue
+        begin, stop = max(begin, start), min(stop, end)
+        if begin > at:
+            pieces.append((flat[at:begin], False))
+        pieces.append((flat[begin:stop], True))
+        at = stop
+    if at < end:
+        pieces.append((flat[at:end], False))
+    if end < len(flat):
+        pieces.append(("…", False))
+    return tuple(pieces)
+
+
+def _make_snippet(text: str, query: str, width: int = 80) -> str:
+    """The window of the text around the first match, as one line."""
+    return "".join(piece for piece, _match in _make_pieces(text, _fold_arabic(query).split(), width))
+
+
+def _meeting_sort_key(label: str) -> tuple:
+    """Committee by name, then the newest year and session first."""
+    parts = [p.strip() for p in label.split(" / ")]
+    def number(text: str) -> int:
+        found = re.findall(r"\d+", text or "")
+        return int(found[0]) if found else 0
+    committee = parts[0] if parts else ""
+    year = number(parts[1]) if len(parts) > 1 else 0
+    session = number(parts[2]) if len(parts) > 2 else 0
+    return (committee, -year, -session, label)
+
+
+def _hit_for(article, index: int, words: list[str], meeting_path: Path, label: str) -> _SearchHit | None:
+    """A hit when every word is somewhere in the topic; the field shown is the first that has one."""
+    texts = {attr: getattr(article, attr, "") or "" for attr, _ in _SEARCH_FIELDS}
+    folded = _fold_arabic(" ".join(texts.values()))
+    if not words or not all(word in folded for word in words):
+        return None
+    # the title is shown whole above: the snippet is from another field when one has a word
+    order = [f for f in _SEARCH_FIELDS if f[0] != "title"] + [f for f in _SEARCH_FIELDS if f[0] == "title"]
+    for attr, field_label in order:
+        if _find_words(texts[attr], words):
+            return _SearchHit(
+                meeting_path=meeting_path, meeting_label=label, article_index=index,
+                article_title=(article.title or f"موضوع {index + 1}").strip(), field_label=field_label,
+                snippet=_make_snippet(texts[attr], " ".join(words)), pieces=_make_pieces(texts[attr], words),
+                withdrawn=bool(getattr(article, "withdrawn", False)),
+            )
+    return None
 
 
 def _search_articles(root: Path, query: str) -> list[_SearchHit]:
-    """Walk meetings_root for meetings and substring-match `query` across
-    article fields (title, body, decision, legal_refs, target).
-
-    Skips main.typ entirely so attendee names / committee names don't
-    pollute results. Each article contributes at most one hit, labeled
-    with the earliest matching field. Returns an empty list when the
-    root is missing or the query is whitespace.
-    """
-    q = (query or "").strip()
-    if not q:
+    """Walks the meetings under root and finds the topics that have every word of the query
+    (diacritics and the forms of alef, ya and ta marbuta do not matter) in their title, text,
+    decision, references or target. main.typ is not searched, so the names of members and
+    committees do not fill the results. Each topic is one hit, with the first field that has a
+    word; the hits are by committee, newest meeting first, and the topics in their order."""
+    words = _fold_arabic(query or "").split()
+    if not words or not root.exists() or not root.is_dir():
         return []
-    if not root.exists() or not root.is_dir():
-        return []
-    q_lower = q.lower()
     hits: list[_SearchHit] = []
-    # rglob("main.typ") finds every meeting dir under the root, regardless
-    # of how committees nest their year/number subfolders.
+    # rglob("main.typ") finds every meeting dir under the root, however the folders nest
     for main_path in root.rglob("main.typ"):
         meeting_dir = main_path.parent
         try:
@@ -433,21 +510,11 @@ def _search_articles(root: Path, query: str) -> list[_SearchHit]:
         except Exception:
             continue
         label = _meeting_label_for_path(meeting_dir)
-        for i, article in enumerate(meeting.articles):
-            for field_attr, field_label in _SEARCH_FIELDS:
-                text = getattr(article, field_attr, "") or ""
-                if q_lower in text.lower():
-                    hits.append(
-                        _SearchHit(
-                            meeting_path=meeting_dir,
-                            meeting_label=label,
-                            article_index=i,
-                            article_title=(article.title or f"موضوع {i + 1}").strip(),
-                            field_label=field_label,
-                            snippet=_make_snippet(text, q),
-                        )
-                    )
-                    break
+        for index, article in enumerate(meeting.articles):
+            hit = _hit_for(article, index, words, meeting_dir, label)
+            if hit:
+                hits.append(hit)
+    hits.sort(key=lambda h: (_meeting_sort_key(h.meeting_label), str(h.meeting_path), h.article_index))
     return hits
 
 
