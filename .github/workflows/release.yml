@@ -18,7 +18,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: The tag matches the version of the app
         run: |
@@ -44,7 +44,7 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
       - uses: cachix/install-nix-action@v31
@@ -54,7 +54,7 @@ jobs:
         run: packaging/linux/build.sh
       - name: Start the packaged app (every module, Hunspell, Typst, PDFium, Raven)
         run: tests/smoke_package.sh dist/meeting-minutes-x86_64.AppImage
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: dist/meeting-minutes-x86_64.AppImage
@@ -64,7 +64,7 @@ jobs:
   windows:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
       - uses: cachix/install-nix-action@v31
@@ -74,7 +74,7 @@ jobs:
         run: packaging/windows/build.sh
       - name: The package has all its files
         run: tests/check_windows_zip.sh dist/meeting-minutes-windows.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/meeting-minutes-windows.zip
@@ -87,11 +87,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             dist/meeting-minutes-x86_64.AppImage
