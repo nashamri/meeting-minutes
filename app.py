@@ -109,6 +109,7 @@ class App:
         self.history: list[tuple[str, str, str]] = []
         self.expanded: set[int] = set()
         self.filter_open = False  # the filter of the topics of the open meeting
+        self.slash_at = 0.0
         self.filter_text = ""
         self.check_status: dict[int, int] = {}
         self.spell_all_status: str | None = None
@@ -588,6 +589,14 @@ class App:
             ui.add(page, self.article_row(index, article))
         self.apply_filter()
 
+    def open_filter(self) -> None:
+        """The filter of the topics: shown, empty or not, with the cursor in it."""
+        self.switch_tab(ARTICLES)
+        if not self.filter_open:
+            self.toggle_filter()
+            return
+        r.Rwidget_focus(r.Rwidget_find(self.window, "filter-field"))
+
     def toggle_filter(self) -> None:
         self.filter_open = not self.filter_open
         if not self.filter_open:
@@ -597,6 +606,11 @@ class App:
             r.Rwidget_focus(r.Rwidget_find(self.window, "filter-field"))
 
     def set_filter(self, text: str) -> None:
+        if time.time() - self.slash_at < 1.0:
+            self.slash_at = 0.0
+            if text.endswith("/"):
+                text = text[:-1]
+                r.Rtext_input_set_text(r.Rwidget_find(self.window, "filter-field"), text)
         self.filter_text = text
         self.apply_filter()
 
@@ -1587,6 +1601,7 @@ class App:
             ("الاجتماعات الأخيرة", "Ctrl+R", r.R_KEY_R, False, self.open_recent, bool(load_recent_meetings())),
             ("فتح مجلد الاجتماع", "Ctrl+Shift+F", r.R_KEY_F, True, self.open_folder, True),
             ("بحث في الاجتماعات", "Ctrl+F", r.R_KEY_F, False, self.open_search, True),
+            ("تصفية مواضيع هذا الاجتماع", "/", None, False, self.open_filter, True),
             ("التدقيق الإملائي لكل المواضيع", "Ctrl+P", r.R_KEY_P, False, self.check_all, bool(self.meeting.articles)),
             ("تصدير PDF", "Ctrl+E", r.R_KEY_E, False, self.compile, True),
             ("بيانات الاجتماع", "Ctrl+1", r.R_KEY_1, False, lambda: self.switch_tab(FRONT), True),
@@ -1602,6 +1617,13 @@ class App:
             ("طباعة آخر صفحة", "", None, False, self.print_last_page, has_pdf),
         ]
 
+    def is_typing(self) -> bool:
+        """The focus is in a field where a / is text."""
+        focused = r.Rwindow_get_focused_widget(self.window)
+        if focused == r.R_INVALID_ID:
+            return False
+        return r.Rwidget_get_type(focused) in (r.R_WIDGET_TEXT_INPUT, r.R_WIDGET_TEXT_EDITOR, r.R_WIDGET_COMBO_BOX, r.R_WIDGET_SPIN_BOX)
+
     def command_palette(self) -> None:
         entries = [(text, shortcut, action, None) for text, shortcut, _k, _s, action, active in self.commands() if active]
         self.picker("لوحة الأوامر", "ابحث عن أمر...", entries)
@@ -1609,6 +1631,10 @@ class App:
     def _on_window_event(self, window, event, user) -> int:
         e = event.contents
         self.watch_drag(e)
+        if e.type == r.R_EVENT_KEY_DOWN and e.key == r.R_KEY_SLASH and not e.modifiers and not self.dialogs and not self.is_typing():
+            self.slash_at = time.time()  # the / may still arrive as text, in the field this opens
+            ui.post(self.open_filter)
+            return 1
         if e.type != r.R_EVENT_KEY_DOWN or not e.modifiers & r.R_MOD_CTRL or self.dialogs:
             return 0
         shift = bool(e.modifiers & r.R_MOD_SHIFT)
