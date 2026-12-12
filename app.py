@@ -1084,7 +1084,7 @@ class App:
                 self.move_article(self.meeting.articles[source], _position(self.meeting.articles, target))
         return True
 
-    # formatting of the body: what the web version did in JavaScript
+    # formatting of the body
 
     def wrap_selection(self, editor: int, prefix: str, suffix: str) -> None:
         selected = r.Rtext_editor_get_selected_text(editor) or ""
