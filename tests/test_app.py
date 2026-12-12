@@ -918,6 +918,12 @@ check("a copy that cannot be read is no copy", recovery.load_recovery() is None)
 recovery.clear_recovery()
 app.AUTOSAVE_SECONDS = 20.0
 
+# --- no council-specific defaults
+check("a new topic has no related party", Article().target == "" and _Meeting().approval_text == "")
+app.reset_blank()
+app.apply_article_template({"name": "قالب بلا جهة", "legal_refs": "", "target": ""})
+check("a template without a party gives a topic without one", meeting.articles[-1].target == "", meeting.articles[-1].target)
+
 r.Rshutdown()
 print(f"{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

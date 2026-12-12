@@ -1194,7 +1194,7 @@ class App:
     def apply_article_template(self, template: dict) -> None:
         article = Article()
         article.legal_refs = template.get("legal_refs", "") or ""
-        article.target = template.get("target", "") or "المجلس العلمي"
+        article.target = template.get("target", "") or ""
 
         def do():
             self.meeting.articles.append(article)

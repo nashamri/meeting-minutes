@@ -18,7 +18,7 @@ class Article:
     body: str = ""
     decision: str = ""
     legal_refs: str = ""
-    target: str = "المجلس العلمي"
+    target: str = ""
     # code of the file that the app does not edit (a helper such as #let hl, other imports), written back as it was
     extra: str = ""
     # withdrawn in the meeting (نُسحب): kept, but its #include is commented out in main.typ
@@ -36,6 +36,6 @@ class Meeting:
     academic_year: str = ""
     members: list[Member] = field(default_factory=list)
     articles: list[Article] = field(default_factory=list)
-    approval_text: str = "يوصي المجلس برفع هذا المحضر إلى سعادة رئيس الجامعة لاعتماده."
+    approval_text: str = ""
     invitees: str = "لا يوجد"
     closing_notes: str = ""
