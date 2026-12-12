@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
@@ -19,23 +18,13 @@ import recovery
 import underline
 from main import (
     APP_DISPLAY_NAME,
-    DEFAULT_FONT_SIZE,
-    DEFAULT_TITLE_SIZE,
-    FONT_LABELS,
-    MAX_FONT_SIZE,
-    MIN_FONT_SIZE,
-    _load_config,
-    _save_config,
     add_article_template,
     add_known_targets,
     add_meeting_template,
     add_recent_meeting,
-    add_to_personal_dict,
     clear_recent_meetings,
     get_app_info,
     load_article_templates,
-    load_font,
-    load_font_size,
     load_known_targets,
     load_meeting_templates,
     load_meetings_root,
@@ -44,55 +33,30 @@ from main import (
     load_theme,
     load_look,
     load_ui_font,
-    save_ui_font,
     UI_FONTS,
-    load_title_font,
-    load_title_size,
     load_update_last_seen,
     remove_article_template,
     remove_meeting_template,
     remove_recent_meeting,
-    save_font,
-    save_font_size,
-    save_meetings_root,
     save_theme,
-    save_look,
-    save_title_font,
-    save_title_size,
     save_update_last_seen,
 )
 from models import ATTENDANCE_OPTIONS, Article, Meeting, Member
 from typst_io import read_meeting, write_meeting
 from typst_runner import find_typst, typst_font_dir
-from typst_tables import (
-    add_column,
-    add_row,
-    append_table_to_body,
-    cell_from_readable,
-    cell_readable,
-    find_tables,
-    new_table,
-    remove_column,
-    remove_row,
-    replace_table_in_body,
-    serialize_table,
-)
+from search_dialog import open_search_dialog
+from settings_dialog import open_settings_dialog
+from spell_dialog import checker as _spell, open_spell_dialog
+from table_editor import open_table_editor
+from tabs import ARTICLES, END, FRONT, PDF, TABS
+from typst_tables import find_tables
 
-TABS = [("معلومات الاجتماع", "calendar"), ("المواضيع", "file"), ("الاعتماد", "check-circle"), ("معاينة", "eye")]
-FRONT, ARTICLES, END, PDF = range(4)
 _MEETING_FIELDS = (
     "name", "number", "number_num", "date", "time", "time_digital",
     "academic_year", "approval_text", "invitees", "closing_notes",
 )
 PREVIEW_PPI = 144
 _ASSETS = Path(__file__).resolve().parent / "assets"
-
-
-def _spell():
-    """The spell checker, imported when first used."""
-    import spell_check
-
-    return spell_check
 
 
 def _position(items, item) -> int:
@@ -1157,264 +1121,7 @@ class App:
     # --- table editor --------------------------------------------------------
 
     def table_editor(self, article: Article, number: int | None) -> None:
-        if number is None:
-            spec = new_table(rows=2, columns=3)
-        else:
-            tables = find_tables(article.body)
-            if number >= len(tables):
-                self.notify("الجدول غير موجود.", "negative")
-                return
-            spec = tables[number]
-        width, height = self.window_size()
-        state = {"source": False}
-        holder = ui.vbox(spacing=8, fill=1)
-        tabs = ui.hbox(spacing=4)
-
-        # the widths of the view (not the table's): from what the columns hold, then as the person sets them
-        state["widths"] = None
-        state["heights"] = {}  # row -> height set by dragging its handle; the others follow their text
-        state["raw"] = False  # the cells as code, instead of as the text they make
-
-        def readable(item):
-            """(kind, text) of a cell that is only text, shown without its code; None to show the code."""
-            if state["raw"] or item.bracketed:
-                return None
-            return cell_readable(item.content)
-        MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT = 100, 380, 44, 900
-        AUTO_LINES = 8
-
-        def content_widths():
-            widths = []
-            for column in range(spec.columns):
-                longest = 0
-                position = 0
-                for item in spec.cells:
-                    span = max(1, min(item.colspan, spec.columns))
-                    if position % spec.columns == column and span == 1:
-                        view = readable(item)
-                        shown = view[1] if view else item.content
-                        longest = max(longest, max((len(line) for line in shown.split("\n")), default=0))
-                    position += span
-                widths.append(max(MIN_WIDTH, min(MAX_WIDTH, longest * 8 + 36)))
-            available = width - 150
-            total = sum(widths)
-            if total < available:  # a small table fills the dialog
-                widths = [round(w * min(1.6, available / total)) for w in widths]
-            elif total > available:  # a wide one gives up what its columns have beyond the minimum
-                spare = sum(w - MIN_WIDTH for w in widths)
-                cut = min(1.0, (total - available) / spare) if spare else 0.0
-                widths = [round(w - (w - MIN_WIDTH) * cut) for w in widths]
-            return widths
-
-        def column_widths():
-            if state["widths"] is None or len(state["widths"]) != spec.columns:
-                old = state["widths"] or []
-                fresh = content_widths()
-                state["widths"] = (old + fresh[len(old):])[: spec.columns]
-            return state["widths"]
-
-        GAP = 14  # between columns and between rows: the handles are in it, so they are on the edges
-
-        def show_grid():
-            # the grid is made again at every change: the view stays where it was
-            kept = None
-            previous = state.get("scroller")
-            if previous is not None and r.Rwidget_is_valid(previous):
-                kept = r.Rscroll_box_get_offset(previous)
-            ui.clear(holder)
-            widths = column_widths()
-            ltr = spec.lang not in ("", "ar")  # a table in English reads from the left
-            table = ui.grid()
-            r.Rpanel_set_spacing(table, 0.0)  # the gaps are made below, with the handles in them
-            if ltr:
-                r.Rwidget_set_direction(table, r.R_DIRECTION_LTR)
-            bar = (0.5, 0.5, 0.5, 0.55)
-            # column handles: the first row of the grid has the number of each column and a handle in the gap after it
-            by_column = {c: [] for c in range(len(widths))}  # (widget, what it is wider than the column)
-            by_row: dict[int, list[int]] = {}
-            ui.cell(table, ui.spacer(width=34, fill=0), 0, 0)  # the column of the row handles
-            for column, column_width in enumerate(widths):
-                grip = ui.border(ui.border(ui.spacer(), padding=0, radius=2, background=bar, width=4, height=22,
-                                           halign=r.R_HALIGN_CENTER, valign=r.R_VALIGN_CENTER),
-                                 padding=0, radius=0, width=GAP, name=f"grip-{column}")
-                r.Rwidget_set_cursor(grip, r.R_CURSOR_RESIZE_H)
-
-                def on_grip(event, c=column):
-                    if event.type == r.R_EVENT_MOUSE_DOWN and event.button == r.R_MOUSE_LEFT:
-                        def set_width(value, c=c):
-                            state["widths"][c] = max(MIN_WIDTH, min(900, round(value)))
-                            for widget, extra in by_column[c]:
-                                if r.Rwidget_is_valid(widget):
-                                    _x, _y, _w, height = r.Rwidget_get_rect(widget)
-                                    r.Rwidget_set_size(widget, float(state["widths"][c] + extra), max(1.0, height))
-                        self.column_drag = {"axis": "x", "sign": 1 if ltr else -1, "start": event.x, "size": state["widths"][c], "set": set_width, "done": show_grid}
-                        return True
-                    return False
-
-                ui.on_event(grip, on_grip)
-                head = ui.hbox(ui.spacer(), self.muted(str(column + 1)), ui.spacer(), grip, spacing=0, width=column_width + GAP)
-                by_column[column].append((head, GAP))
-                ui.cell(table, head, column + 1, 0)
-            ui.cell(table, ui.spacer(height=GAP, fill=0), 1, 1)  # between the numbers and the first row
-            # the rows of the table are every other row of the grid: the ones between hold the row handles
-            column = row = 0
-            for index, item in enumerate(spec.cells):
-                span = max(1, min(item.colspan, spec.columns))
-                if column + span > spec.columns:
-                    column, row = 0, row + 1
-                cell_width = sum(widths[column: column + span]) + GAP * (span - 1)
-                manual = state["heights"].get(row)
-                extra = {"grow": False, "height": float(manual)} if manual else {}
-                view = readable(item)
-
-                def edited(t, i=index, view=view, original=item.content):
-                    if view is None:
-                        spec.cells[i].content = t
-                    else:  # a cell of text: written back as code, unchanged while its text is
-                        spec.cells[i].content = original if t == view[1] else cell_from_readable(view[0], t)
-
-                editor = ui.editor(view[1] if view else item.content, edited,
-                                   min_rows=1, max_rows=AUTO_LINES,
-                                   chars_per_row=max(8, (cell_width - 28) // 8), width=cell_width, name=f"cell-{index}", **extra)
-                if view and view[0] == "strong":
-                    r.Rtext_editor_set_font(editor, self.bold, 15.0)  # a header cell is shown in bold
-                if ltr:
-                    r.Rwidget_set_direction(editor, r.R_DIRECTION_LTR)
-                if span == 1:
-                    by_column[column].append((editor, 0))
-                by_row.setdefault(row, []).append(editor)
-                r.Rslot_set_halign(editor, r.R_HALIGN_LEFT)  # at the start of its column: the gap with the handle is after it
-                ui.cell(table, editor, column + 1, 2 + row * 2, span)
-                column += span
-            for number in sorted(by_row):
-                grip = ui.border(ui.border(ui.spacer(), padding=0, radius=2, background=bar, width=22, height=4,
-                                           halign=r.R_HALIGN_CENTER, valign=r.R_VALIGN_CENTER),
-                                 padding=0, radius=0, height=GAP, name=f"rowgrip-{number}")
-                r.Rwidget_set_cursor(grip, r.R_CURSOR_RESIZE_V)
-
-                def on_row_grip(event, n=number):
-                    if event.type == r.R_EVENT_MOUSE_DOWN and event.button == r.R_MOUSE_LEFT:
-                        def set_height(value, n=n):
-                            state["heights"][n] = max(MIN_HEIGHT, min(MAX_HEIGHT, round(value)))
-                            for widget in by_row[n]:
-                                if r.Rwidget_is_valid(widget):
-                                    _x, _y, w, _h = r.Rwidget_get_rect(widget)
-                                    r.Rwidget_set_size(widget, max(1.0, w), float(state["heights"][n]))
-                        _x, _y, _w, current = r.Rwidget_get_rect(by_row[n][0])
-                        self.column_drag = {"axis": "y", "start": event.y, "size": current, "set": set_height, "done": show_grid}
-                        return True
-                    return False
-
-                ui.on_event(grip, on_row_grip)
-                ui.cell(table, self.muted(str(number + 1), valign=r.R_VALIGN_TOP), 0, 2 + number * 2)
-                ui.cell(table, grip, 0, 3 + number * 2)
-            scroller = ui.scroll(table, fill=1)
-            r.Rscroll_box_set_scroll_both(scroller, True)
-            state["scroller"] = scroller
-            x, y = kept if kept is not None else (0.0 if ltr else 1.0e6, 0.0)  # at first it opens at the first column
-            ui.post(lambda: r.Rscroll_box_set_offset(scroller, x, y) if r.Rwidget_is_valid(scroller) else None)
-            ui.add(holder, scroller)
-            changes = [("إضافة صف", "add", add_row), ("حذف صف", "remove", remove_row),
-                       ("إضافة عمود", "add", add_column), ("حذف عمود", "remove", remove_column)]
-
-            ui.add(holder, ui.hbox(*[
-                ui.button(text, lambda f=function: (f(spec), show_grid()), icon_name=icon_name)
-                for text, icon_name, function in changes
-            ]))
-
-        def show_source():
-            ui.clear(holder)
-            state["text"] = serialize_table(spec)
-            ui.add(holder, ui.editor(state["text"], lambda t: state.update(text=t), code=True,
-                                     grow=False, fill=1, name="table-source"))
-
-        def apply_source() -> bool:
-            if not state["source"] or state["text"] == serialize_table(spec):
-                return True
-            parsed = find_tables(state["text"])
-            if not parsed:
-                self.notify("لم يُعثر على جدول في المصدر.", "negative")
-                return False
-            spec.prelude_args, spec.columns = parsed[0].prelude_args, parsed[0].columns
-            spec.cells, spec.has_hash = parsed[0].cells, parsed[0].has_hash
-            spec.lang, spec.wrapped = parsed[0].lang, parsed[0].wrapped
-            return True
-
-        lang_row = ui.hbox(spacing=4)
-
-        def show_lang():
-            """The language of the table: written around it as `#context { set text(lang: ...) ... }`."""
-            ui.clear(lang_row)
-            ui.add(lang_row, self.muted("لغة الجدول:"))
-            options = [("", "بدون"), ("ar", "العربية"), ("en", "الإنجليزية")]
-            if spec.lang and spec.lang not in ("ar", "en"):
-                options.append((spec.lang, spec.lang))
-
-            def choose(code):
-                before = spec.lang not in ("", "ar")
-                spec.lang = code
-                show_lang()
-                if state["source"]:
-                    show_source()
-                    return
-                if (code not in ("", "ar")) != before:  # the table turns round: it opens at its first column again
-                    state["scroller"] = None
-                show_grid()
-
-            for code, text in options:
-                ui.add(lang_row, ui.button(text, lambda c=code: choose(c), style="primary" if spec.lang == code else "flat",
-                                           name=f"table-lang-{code or 'none'}"))
-
-            def toggle_raw():
-                state["raw"] = not state["raw"]
-                if not state["source"]:
-                    show_grid()
-                show_lang()
-
-            ui.add(lang_row, ui.spacer())
-            ui.add(lang_row, ui.button("الكود", toggle_raw, icon_name="code", style="primary" if state["raw"] else "flat",
-                                       tooltip="عرض الخلايا كما هي في الكود", name="table-raw"))
-
-        def show(source: bool):
-            if not source and not apply_source():
-                return
-            state["source"] = source
-            ui.clear(tabs)
-            ui.add(tabs, ui.button("جدول", lambda: show(False), icon_name="menu", style="flat" if source else "primary", name="table-grid"))
-            ui.add(tabs, ui.button("مصدر Typst", lambda: show(True), icon_name="code", style="primary" if source else "flat", name="table-code"))
-            (show_source if source else show_grid)()
-            show_lang()
-
-        def save():
-            if not apply_source():
-                return
-            text = serialize_table(spec)
-            before = article.body
-            after = append_table_to_body(before, text) if number is None else replace_table_in_body(before, spec, text)
-
-            def do():
-                article.body = after
-                self.toggle_article(article, True)
-
-            def undo():
-                if article.body != after:  # the text was edited since: going back would lose that
-                    self.notify("لا يمكن التراجع عن الجدول: عُدّل نص الموضوع بعده.", "warning")
-                    return
-                article.body = before
-                self.toggle_article(article, True)
-
-            self.close_dialog(card)
-            self.record("إضافة جدول" if number is None else "تعديل جدول", do, undo)
-            self.notify("تم إضافة الجدول." if number is None else "تم تحديث الجدول.", "positive")
-
-        card = self.dialog(
-            "محرر الجدول" if number is None else f"تعديل الجدول {number + 1}",
-            tabs, lang_row, holder,
-            self.buttons_row(ui.button("إلغاء", lambda: self.close_dialog(card), style="flat"),
-                             ui.button("حفظ", save, style="primary", name="table-save")),
-            width=width - 48, height=height - 60,
-        )
-        show(False)
+        open_table_editor(self, article, number)
 
     # --- spell check ---------------------------------------------------------
 
@@ -1451,119 +1158,7 @@ class App:
         self.notify("المدقق الإملائي غير متوفر (مكتبة Hunspell أو القاموس).", "negative", 8)
 
     def spell_check(self, article: Article) -> None:
-        ignored: set[str] = set()
-        personal = load_personal_dict()
-        state = {"issues": [], "loading": True, "word": None}
-        suggestions: dict[str, list[str]] = {}
-        box = ui.vbox(spacing=6)
-
-        def render():
-            if not r.Rwidget_is_valid(box):
-                return
-            ui.clear(box)
-            if state["loading"]:
-                ui.add(box, ui.label("جارٍ الفحص..."))
-                return
-            issues = state["issues"]
-            if not issues:
-                ui.add(box, ui.label("لا توجد أخطاء إملائية.", role=r.R_COLOR_SUCCESS, name="spell-clean"))
-                return
-            ui.add(box, self.muted(f"عدد المشاكل: {len(issues)}"))
-            for number, issue in enumerate(issues[:100]):
-                found = r.Rwidget_create(r.R_WIDGET_WRAP_BOX)
-                r.Rslot_set_fill(found, 1.0)
-                if issue.word in suggestions:
-                    for choice, suggestion in enumerate(suggestions[issue.word]):
-                        ui.add(found, ui.button(suggestion, lambda s=suggestion, i=issue: apply(s, i), style="flat",
-                                                name=f"suggestion-{choice}"))
-                    if not suggestions[issue.word]:
-                        ui.add(found, self.muted("لا توجد اقتراحات"))
-                elif state["word"] == issue.word:
-                    ui.add(found, self.muted("جارٍ البحث..."))
-                else:
-                    ui.add(found, ui.button("اقتراحات", lambda i=issue: suggest(i), icon_name="search", style="flat", name=f"suggest-{number}"))
-                ui.add(box, ui.hbox(
-                    ui.label(issue.word, bold=True, bold_font=self.bold, width=130),
-                    found,
-                    ui.button("", lambda w=issue.word: add_word(w), icon_name="add", style="flat", tooltip="إضافة للقاموس الخاص"),
-                    ui.button("تجاهل", lambda w=issue.word: ignore(w), style="flat"),
-                ))
-
-        def run():
-            state["loading"] = True
-            render()
-            body, skip = article.body or "", ignored | personal
-
-            def work():
-                spell = _spell()
-                if not spell.is_available():
-                    ui.post(self.no_dictionary)
-                    return
-                issues = spell.check_text(body, skip)
-                ui.post(lambda: finished(issues))
-
-            threading.Thread(target=work, daemon=True).start()
-
-        def finished(issues):
-            state.update(issues=issues, loading=False)
-            self.check_status[id(article)] = len(issues)
-            render()
-
-        def suggest(issue):
-            state["word"] = issue.word
-            render()
-
-            def work():
-                found = _spell().get_suggestions(issue.word, 5)
-                ui.post(lambda: got(found))
-
-            def got(found):
-                suggestions[issue.word] = found
-                state["word"] = None
-                render()
-
-            threading.Thread(target=work, daemon=True).start()
-
-        def drop(words_gone):
-            state["issues"] = words_gone
-            self.check_status[id(article)] = len(words_gone)
-            render()
-
-        def apply(suggestion, issue):
-            body = article.body or ""
-            if not (0 <= issue.start <= len(body) and body[issue.start:issue.end] == issue.word):
-                self.notify("تغيّر النص. أعد الفحص.", "warning")
-                return
-            delta = len(suggestion) - len(issue.word)
-            article.body = body[: issue.start] + suggestion + body[issue.end:]
-            for other in state["issues"]:
-                if other.start > issue.start:
-                    other.start += delta
-                    other.end += delta
-            drop([i for i in state["issues"] if i is not issue])
-
-        def ignore(word):
-            ignored.add(word)
-            r.Rspell_ignore(word)
-            drop([i for i in state["issues"] if i.word != word])
-
-        def add_word(word):
-            personal.add(word)
-            add_to_personal_dict(word)
-            r.Rspell_learn(word, None)
-            drop([i for i in state["issues"] if i.word != word])
-            self.notify(f"أُضيف للقاموس: {word}", "positive", 2)
-
-        card = self.dialog(
-            "التدقيق الإملائي",
-            ui.scroll(box, fill=1),
-            self.buttons_row(ui.button("إعادة الفحص", run, icon_name="refresh", style="flat"),
-                             ui.button("إغلاق", lambda: self.close_dialog(card), style="primary")),
-            width=640, height=min(520, self.window_size()[1] - 60),
-            # the list shows the new colors and the corrected text
-            on_closed=self.build_articles,
-        )
-        run()
+        open_spell_dialog(self, article)
 
     # --- templates -----------------------------------------------------------
 
@@ -2313,106 +1908,7 @@ class App:
     # --- search --------------------------------------------------------------
 
     def open_search(self) -> None:
-        """Searches the topics of all the meetings: the results are grouped by meeting, with the matches in bold."""
-        results = ui.vbox(spacing=6)
-        summary = self.muted("")
-
-        def open_meeting(path, index=None):
-            self.close_dialog(card)
-            # another meeting is loaded from disk (after asking, if the open one has unsaved edits)
-            if str(path) != "." and path != self.loaded_path:
-                if self.is_dirty():
-                    self.confirm("تغييرات غير محفوظة", "يوجد اجتماع بتغييرات غير محفوظة. سيُستبدل بالاجتماع الذي ستفتحه. هل تريد المتابعة؟",
-                                 "فتح دون حفظ", lambda: show(path, index, load=True))
-                    return
-                show(path, index, load=True)
-                return
-            show(path, index, load=False)
-
-        def show(path, index, load):
-            if load and not self.open_meeting_at(path):
-                return
-            if self.filter_open and self.filter_text:
-                self.filter_text = ""
-                self.build_articles()
-            self.switch_tab(ARTICLES)
-            if index is not None and index < len(self.meeting.articles):
-                article = self.meeting.articles[index]
-                self.toggle_article(article, True)
-                ui.post(lambda: r.Rwidget_scroll_into_view(self.rows[id(article)]["card"]))
-
-        def hit_row(hit, number):
-            pieces = list(hit.pieces) or [(hit.snippet, False)]
-            if len(pieces) > 9:
-                pieces = pieces[:9] + [("…", False)]
-            snippet = [self.muted(f"{hit.field_label}:\u00a0", size=13)]
-            for text, match in pieces:
-                # a space at the end of a piece would be dropped by its label: a fixed one is kept
-                text = (("\u00a0" if text[:1] == " " else "") + text.strip() + ("\u00a0" if text[-1:] == " " else ""))
-                snippet.append(ui.label(text, size=13, bold=match, bold_font=self.bold,
-                                        role=r.R_COLOR_ACCENT if match else r.R_COLOR_TEXT_PLACEHOLDER))
-            badge = ui.border(ui.label(str(hit.article_index + 1), bold=True, bold_font=self.bold, role=r.R_COLOR_ACCENT,
-                                       halign=r.R_HALIGN_CENTER),
-                              padding=(6, 2, 6, 2), radius=7, background=(*ui.color(r.R_COLOR_ACCENT)[:3], 0.16),
-                              valign=r.R_VALIGN_TOP, width=34)
-            title = ui.label(hit.article_title.replace("\n", " "), bold=True, bold_font=self.bold, wrap=True, fill=1)
-            tag = [ui.label("مسحوب", size=13, role=r.R_COLOR_WARNING)] if hit.withdrawn else []
-            shown = [] if hit.field_label == "العنوان" else [ui.hbox(*snippet, spacing=0)]  # a match in the title is the title above
-            body = ui.vbox(ui.hbox(title, *tag, spacing=8), *shown, spacing=2, fill=1)
-            row = ui.button("", lambda h=hit: open_meeting(h.meeting_path, h.article_index), style="flat", name=f"hit-{number}")
-            ui.add(row, ui.hbox(badge, body, spacing=10))
-            return row
-
-        def render(hits, query=""):
-            if not r.Rwidget_is_valid(results):
-                return
-            ui.clear(results)
-            if hits is None:
-                r.Rlabel_set_text(summary, "اكتب كلمات للبحث عن موضوع في كل الاجتماعات، ثم اضغط Enter.")
-                return
-            if not hits:
-                r.Rlabel_set_text(summary, f"لا توجد نتائج لـ «{query}».")
-                return
-            meetings = {h.meeting_path for h in hits}
-            shown = hits[:100]
-            text = f"{len(hits)} نتيجة في {len(meetings)} اجتماع"
-            if len(hits) > len(shown):
-                text += f"  ·  تُعرض أول {len(shown)}: أضف كلمة لتضييق البحث"
-            r.Rlabel_set_text(summary, text)
-            current, count_label, counts = None, None, {}
-            for h in shown:
-                counts[h.meeting_path] = counts.get(h.meeting_path, 0) + 1
-            for number, hit in enumerate(shown):
-                if hit.meeting_path != current:
-                    current = hit.meeting_path
-                    ui.add(results, ui.border(
-                        ui.hbox(ui.label(hit.meeting_label, bold=True, bold_font=self.bold),
-                                self.muted(f"({counts[current]})"), ui.spacer(),
-                                ui.button("فتح الاجتماع", lambda p=current: open_meeting(p), style="flat",
-                                          icon_name="open", name=f"open-meeting-{number}"),
-                                spacing=8),
-                        padding=(10, 2, 6, 2), radius=8, background=ui.color(r.R_COLOR_PANEL)))
-                ui.add(results, hit_row(hit, number))
-
-        def run(*_):
-            query = r.Rtext_input_get_text(field).strip()
-            if not query:
-                return
-            r.Rlabel_set_text(summary, "جارٍ البحث…")
-            root = load_meetings_root()
-            threading.Thread(target=lambda: (lambda hits: ui.post(lambda: render(hits, query)))(logic._search_articles(root, query)),
-                             daemon=True).start()
-
-        field = ui.text_input("", placeholder="ابحث في عناوين ومحتوى المواضيع...", on_commit=run, fill=1, name="search-field")
-        card = self.dialog(
-            "بحث في الاجتماعات",
-            ui.hbox(field, ui.button("بحث", run, icon_name="search", style="primary", name="search-run")),
-            summary, ui.scroll(results, fill=1),
-            self.buttons_row(ui.button("إغلاق", lambda: self.close_dialog(card), style="primary")),
-            width=900, height=self.window_size()[1] - 80,
-        )
-        render(None)
-        r.Rwidget_focus(field)
+        open_search_dialog(self)
 
     # --- history, settings, about --------------------------------------------
 
@@ -2448,127 +1944,7 @@ class App:
         ])
 
     def open_settings(self) -> None:
-        labels = list(FONT_LABELS.values())
-        keys = {label: key for key, label in FONT_LABELS.items()}
-        ui_font_labels = {key: spec[0] for key, spec in UI_FONTS.items()}
-        ui_font_keys = {label: key for key, label in ui_font_labels.items()}
-        looks = {"flat": "مسطّح", "glass": "زجاجي", "native": "حسب النظام"}
-        look_keys = {text: key for key, text in looks.items()}
-        state = {"font": load_font(), "title_font": load_title_font()}
-        state["look"] = load_look()
-        state["ui_font"] = load_ui_font()
-        root = ui.text_input(str(load_meetings_root()), fill=1, name="settings-root")
-
-        def browse():
-            chosen = self.choose_folder(Path(r.Rtext_input_get_text(root) or str(Path.home())))
-            if chosen is not None:
-                r.Rtext_input_set_text(root, str(chosen))
-
-        def font_row(key, size):
-            size_field = ui.text_input(str(size), width=70)
-            return size_field, ui.hbox(
-                ui.combo(labels, FONT_LABELS[state[key]], lambda t, k=key: state.update({k: keys.get(t, state[k])}), fill=1),
-                ui.label("الحجم"), size_field,
-            )
-
-        body_size, body_row = font_row("font", load_font_size())
-        title_size, title_row = font_row("title_font", load_title_size())
-
-        def clamp(widget, default):
-            try:
-                value = int(r.Rtext_input_get_text(widget))
-            except ValueError:
-                value = default
-            return max(MIN_FONT_SIZE, min(MAX_FONT_SIZE, value))
-
-        def save():
-            new_root = r.Rtext_input_get_text(root).strip()
-            if not new_root:
-                self.notify("الرجاء إدخال مسار صالح.", "negative")
-                return
-            save_meetings_root(new_root)
-            save_font(state["font"])
-            save_title_font(state["title_font"])
-            save_font_size(clamp(body_size, DEFAULT_FONT_SIZE))
-            save_title_size(clamp(title_size, DEFAULT_TITLE_SIZE))
-            look_changed = state["look"] != load_look() or state["ui_font"] != load_ui_font()
-            save_ui_font(state["ui_font"])
-            save_look(state["look"])
-            self.notify("تم حفظ الإعدادات.", "positive")
-            self.close_dialog(card)
-            if look_changed:
-                ui.post(self.restyle)
-
-        config = Path(self.info["config_path"])
-        card = self.dialog(
-            "الإعدادات",
-            self.muted("مجلد الاجتماعات"),
-            ui.hbox(root, ui.button("", browse, icon_name="open", style="flat", tooltip="تصفّح")),
-            self.muted("الموقع الافتراضي لحفظ المحاضر الجديدة. لن تُنقل المحاضر الموجودة."),
-            self.muted("المظهر"),
-            ui.combo(list(looks.values()), looks[state["look"]], lambda t: state.update(look=look_keys.get(t, state["look"])), name="settings-look"),
-            self.muted("مسطّح: بسيط وكثيف للعمل. زجاجي: أزرار وحقول شفافة مستديرة. حسب النظام: مظهر ويندوز أو ماك أو جنوم."),
-            self.muted("خط الواجهة"),
-            ui.combo(list(ui_font_labels.values()), ui_font_labels[state["ui_font"]], lambda t: state.update(ui_font=ui_font_keys.get(t, state["ui_font"])), name="settings-ui-font"),
-            self.muted("خط النص"), body_row,
-            self.muted("خط عناوين المواضيع"), title_row,
-            self.muted("تُطبَّق الخطوط والأحجام عند حفظ المحضر التالي."),
-            self.muted("ملف الإعدادات"),
-            ui.hbox(
-                ui.label(str(config), size=12, fill=1, wrap=True),
-                ui.button("", self.config_editor, icon_name="edit", style="flat", tooltip="تحرير داخل التطبيق", name="edit-config"),
-                ui.button("", lambda: self.open_external(config), icon_name="external-link", style="flat", tooltip="فتح في المحرر الافتراضي"),
-            ),
-            self.buttons_row(ui.button("إلغاء", lambda: self.close_dialog(card), style="flat"),
-                             ui.button("حفظ", save, style="primary", name="settings-save")),
-            width=580,
-        )
-
-    def config_editor(self) -> None:
-        status = ui.label("")
-        state = {"text": json.dumps(_load_config(), ensure_ascii=False, indent=2)}
-
-        def validate():
-            if not state["text"].strip():
-                return "الملف فارغ.", None
-            try:
-                parsed = json.loads(state["text"])
-            except json.JSONDecodeError as exc:
-                return f"خطأ في صياغة JSON (السطر {exc.lineno}): {exc.msg}", None
-            if not isinstance(parsed, dict):
-                return "يجب أن يكون كائن JSON (object) على المستوى الأعلى.", None
-            return "صحيح", parsed
-
-        def changed(text):
-            state["text"] = text
-            message, parsed = validate()
-            r.Rlabel_set_text(status, message)
-            r.Rlabel_set_color(status, *ui.color(r.R_COLOR_SUCCESS if parsed is not None else r.R_COLOR_DANGER))
-
-        def save():
-            message, parsed = validate()
-            if parsed is None:
-                self.notify(message, "negative")
-                return
-            try:
-                _save_config(parsed)
-            except OSError as exc:
-                self.notify(f"تعذّر الحفظ: {exc}", "negative")
-                return
-            self.notify("تم حفظ الإعدادات.", "positive")
-            self.close_dialog(card)
-
-        width, height = self.window_size()
-        card = self.dialog(
-            "تحرير ملف الإعدادات",
-            self.muted("صيغة JSON. يمكنك إضافة أو إزالة أو تعديل أي مفتاح. سيُتحقق من صحة الصيغة قبل الحفظ."),
-            ui.editor(state["text"], changed, language="JSON", grow=False, fill=1, name="config-text"),
-            status,
-            self.buttons_row(ui.button("إلغاء", lambda: self.close_dialog(card), style="flat"),
-                             ui.button("حفظ", save, style="primary")),
-            width=width - 60, height=height - 60,
-        )
-        changed(state["text"])
+        open_settings_dialog(self)
 
     def show_shortcuts(self) -> None:
         entries = [(text, shortcut) for text, shortcut, *_ in self.commands() if shortcut]

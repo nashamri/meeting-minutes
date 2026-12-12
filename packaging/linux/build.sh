@@ -97,7 +97,7 @@ cp vendor/pdfium/linux/LICENSE "$app/usr/app/LICENSE.pdfium.txt"
 
 # --- the app ------------------------------------------------------------------
 echo "== app"
-cp app.py rvui.py logic.py main.py models.py typst_io.py typst_runner.py typst_tables.py spell_check.py underline.py recovery.py pyproject.toml "$app/usr/app/"
+cp app.py rvui.py logic.py main.py models.py typst_io.py typst_runner.py typst_tables.py spell_check.py underline.py recovery.py table_editor.py tabs.py spell_dialog.py search_dialog.py settings_dialog.py pyproject.toml "$app/usr/app/"
 cp -r assets "$app/usr/app/"
 rm -f "$app"/usr/app/assets/*.ico "$app"/usr/app/assets/*.icns
 cp packaging/linux/AppRun "$app/AppRun"
