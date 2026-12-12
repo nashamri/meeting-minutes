@@ -57,7 +57,7 @@ packaging/linux/build.sh     # dist/meeting-minutes-x86_64.AppImage, built on Li
 - Closing the window with unsaved changes asks first.
 - Spelling is checked by Hunspell alone, not CAMeL Tools: about 35 MB instead of
   more than 1 GB, and suggestions at once.
-- Packages: a Windows zip so far; no AppImage or macOS build yet.
+- Packages: an AppImage (x86_64) and a Windows zip; no macOS or arm64 build yet.
 
 
 ## Releasing
