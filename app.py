@@ -994,9 +994,9 @@ class App:
 
         # the widths of the view (not the table's): from what the columns hold, then as the person sets them
         state["widths"] = None
-        state["rows"] = "normal"
-        ROW_LINES = {"compact": 2, "normal": 6, "tall": 16}
-        MIN_WIDTH, MAX_WIDTH, STEP = 100, 380, 40
+        state["heights"] = {}  # row -> height set by dragging its handle; the others follow their text
+        MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT = 100, 380, 44, 900
+        AUTO_LINES = 8
 
         def content_widths():
             widths = []
@@ -1032,6 +1032,8 @@ class App:
             table = ui.grid()
             # the first row of the grid: its number and a handle to drag its width, over each column
             by_column = {c: [] for c in range(len(widths))}
+            by_row: dict[int, list[int]] = {}
+            ui.cell(table, ui.spacer(width=34, fill=0), 0, 0)  # the column of the row handles
             for column, column_width in enumerate(widths):
                 grip = ui.border(ui.border(ui.spacer(), padding=0, radius=2, background=(0.5, 0.5, 0.5, 0.55), width=4, height=22,
                                            halign=r.R_HALIGN_CENTER, valign=r.R_VALIGN_CENTER),
@@ -1046,28 +1048,51 @@ class App:
                                 if r.Rwidget_is_valid(widget):
                                     _x, _y, _w, height = r.Rwidget_get_rect(widget)
                                     r.Rwidget_set_size(widget, float(state["widths"][c]), max(1.0, height))
-                        self.column_drag = {"x": event.x, "width": state["widths"][c], "set": set_width, "done": show_grid}
+                        self.column_drag = {"axis": "x", "start": event.x, "size": state["widths"][c], "set": set_width, "done": show_grid}
                         return True
                     return False
 
                 ui.on_event(grip, on_grip)
                 head = ui.hbox(ui.spacer(), self.muted(str(column + 1)), ui.spacer(), grip, spacing=0, width=column_width)
                 by_column[column].append(head)
-                ui.cell(table, head, column, 0)
+                ui.cell(table, head, column + 1, 0)
             column = row = 0
             for index, item in enumerate(spec.cells):
                 span = max(1, min(item.colspan, spec.columns))
                 if column + span > spec.columns:
                     column, row = 0, row + 1
                 cell_width = sum(widths[column: column + span]) + 8 * (span - 1)
+                manual = state["heights"].get(row)
+                extra = {"grow": False, "height": float(manual)} if manual else {}
                 editor = ui.editor(item.content, lambda t, i=index: setattr(spec.cells[i], "content", t),
-                                         min_rows=1, max_rows=ROW_LINES[state["rows"]],
-                                         chars_per_row=max(8, (cell_width - 28) // 8), width=cell_width, name=f"cell-{index}")
+                                   min_rows=1, max_rows=AUTO_LINES,
+                                   chars_per_row=max(8, (cell_width - 28) // 8), width=cell_width, name=f"cell-{index}", **extra)
                 if span == 1:
                     by_column[column].append(editor)
-                ui.cell(table, editor,
-                        column, row + 1, span)
+                by_row.setdefault(row, []).append(editor)
+                ui.cell(table, editor, column + 1, row + 1, span)
                 column += span
+            for number in sorted(by_row):
+                grip = ui.border(ui.border(ui.spacer(), padding=0, radius=2, background=(0.5, 0.5, 0.5, 0.55), width=22, height=4,
+                                           halign=r.R_HALIGN_CENTER, valign=r.R_VALIGN_CENTER),
+                                 padding=0, radius=0, height=14, valign=r.R_VALIGN_BOTTOM, name=f"rowgrip-{number}")
+                r.Rwidget_set_cursor(grip, r.R_CURSOR_RESIZE_V)
+
+                def on_row_grip(event, n=number):
+                    if event.type == r.R_EVENT_MOUSE_DOWN and event.button == r.R_MOUSE_LEFT:
+                        def set_height(value, n=n):
+                            state["heights"][n] = max(MIN_HEIGHT, min(MAX_HEIGHT, round(value)))
+                            for widget in by_row[n]:
+                                if r.Rwidget_is_valid(widget):
+                                    _x, _y, w, _h = r.Rwidget_get_rect(widget)
+                                    r.Rwidget_set_size(widget, max(1.0, w), float(state["heights"][n]))
+                        _x, _y, _w, current = r.Rwidget_get_rect(by_row[n][0])
+                        self.column_drag = {"axis": "y", "start": event.y, "size": current, "set": set_height, "done": show_grid}
+                        return True
+                    return False
+
+                ui.on_event(grip, on_row_grip)
+                ui.cell(table, ui.vbox(self.muted(str(number + 1)), ui.spacer(), grip, spacing=0), 0, number + 1)
             scroller = ui.scroll(table, fill=1)
             r.Rscroll_box_set_scroll_both(scroller, True)
             ui.post(lambda: r.Rscroll_box_set_offset(scroller, 1.0e6, 0.0) if r.Rwidget_is_valid(scroller) else None)  # opens at the first column, on the right
@@ -1075,18 +1100,10 @@ class App:
             changes = [("إضافة صف", "add", add_row), ("حذف صف", "remove", remove_row),
                        ("إضافة عمود", "add", add_column), ("حذف عمود", "remove", remove_column)]
 
-            def set_rows(mode):
-                state["rows"] = mode
-                show_grid()
-
-            heights = [self.muted("ارتفاع الخلايا:")]
-            for mode, text in (("compact", "مضغوط"), ("normal", "عادي"), ("tall", "مرتفع")):
-                heights.append(ui.button(text, lambda m=mode: set_rows(m), style="primary" if state["rows"] == mode else "flat",
-                                         name=f"rows-{mode}"))
             ui.add(holder, ui.hbox(*[
                 ui.button(text, lambda f=function: (f(spec), show_grid()), icon_name=icon_name)
                 for text, icon_name, function in changes
-            ], ui.spacer(), *heights))
+            ]))
 
         def show_source():
             ui.clear(holder)
@@ -1896,8 +1913,10 @@ class App:
         if self.column_drag is not None and e.type in (r.R_EVENT_MOUSE_MOVE, r.R_EVENT_MOUSE_UP):
             drag = self.column_drag
             if e.type == r.R_EVENT_MOUSE_MOVE:
-                # the table is right to left: the handle is on the left edge, and going left widens
-                drag["set"](drag["width"] + (drag["x"] - e.x))
+                # the table is right to left: the handle of a column is on its left edge, and going left widens;
+                # the handle of a row is under it, and going down makes it taller
+                delta = (drag["start"] - e.x) if drag["axis"] == "x" else (e.y - drag["start"])
+                drag["set"](drag["size"] + delta)
             else:
                 self.column_drag = None
                 ui.post(drag["done"])

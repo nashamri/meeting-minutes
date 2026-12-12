@@ -228,8 +228,27 @@ check("dragging the handle to the left widens the column", after[2] > before[2] 
 drag_grip(0, 400)
 narrow = r.Rwidget_get_rect(find("cell-0"))
 check("dragging right narrows it, down to a minimum", narrow[2] < after[2] and narrow[2] >= 90, (after, narrow))
-click("rows-tall")
-check("the height of the cells can be changed", find("rows-tall") != r.R_INVALID_ID and find("cell-0") != r.R_INVALID_ID)
+def drag_row_grip(row, dy):
+    gx, gy, gw, gh = r.Rwidget_get_rect(find(f"rowgrip-{row}"))
+    cx, cy = gx + gw / 2, gy + gh / 2
+    r.Rwindow_inject_mouse_move(app.window, cx, cy)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, True)
+    frames(2)
+    for step in range(1, 7):
+        r.Rwindow_inject_mouse_move(app.window, cx, cy + dy * step / 6)
+        frames(1)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, False)
+    frames(6)
+
+
+row_before = r.Rwidget_get_rect(find("cell-0"))
+drag_row_grip(0, 80)
+row_after = r.Rwidget_get_rect(find("cell-0"))
+check("dragging the handle of a row down makes it taller", row_after[3] > row_before[3] + 40, (row_before, row_after))
+drag_row_grip(0, -500)
+row_small = r.Rwidget_get_rect(find("cell-0"))
+check("and up makes it shorter, down to a minimum", row_small[3] < row_after[3] and row_small[3] >= 40, (row_after, row_small))
+check("the buttons of the height are gone", find("rows-tall") == r.R_INVALID_ID)
 click("table-save")
 check("changing the view does not change the table", article.body.count("[خلية]") == 1 and "#table(" in article.body, article.body)
 
