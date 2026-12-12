@@ -395,7 +395,7 @@ class App:
             if action is None:
                 ui.add(rows, self.muted(text, pad=6))
                 continue
-            row = ui.hbox(ui.button(text, lambda a=action: run(a), icon_name=icon_name, style="flat", fill=1, name=f"menu-{icon_name}"), spacing=2)
+            row = ui.hbox(ui.button(text, lambda a=action: run(a), icon_name=icon_name, style="flat", fill=1, align="start", name=f"menu-{icon_name}"), spacing=2)
             if len(entry) > 3:
                 ui.add(row, ui.button("", lambda a=entry[3]: run(a), icon_name="close", style="flat", tooltip="حذف القالب"))
             ui.add(rows, row)
