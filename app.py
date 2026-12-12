@@ -265,6 +265,8 @@ class App:
     def switch_tab(self, index: int) -> None:
         self.active_tab = index
         r.Rswitcher_set_index(self.switcher, index)
+        if index == END:
+            self.build_end()  # the signature table follows the names typed in the first tab
         self._build_tabs()
 
     def _periodic(self) -> None:
@@ -1135,7 +1137,7 @@ class App:
                 ui.cell(table, heading(text), column, 0)
             for index, member in enumerate(m.members):
                 ui.cell(table, ui.label(str(index + 1), width=28), 0, index + 1)
-                ui.cell(table, ui.label(member.name or "(بدون اسم)"), 1, index + 1)
+                ui.cell(table, ui.label(member.name or "(بدون اسم)", name=f"sign-{index}"), 1, index + 1)
             r.Rgrid_set_column_fill(table, 1, 1.0)
             r.Rgrid_set_column_fill(table, 2, 1.0)
             ui.add(page, ui.border(table, padding=10, outline=ui.color(r.R_COLOR_SEPARATOR)))

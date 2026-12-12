@@ -151,6 +151,9 @@ app.refresh_marks()
 click("add-member")
 type_into("member-0", "د. سارة")
 check("member typed", [m.name for m in meeting.members] == ["د. سارة"], meeting.members)
+app.switch_tab(appmodule.END)
+check("the signatures show the name just typed", r.Rlabel_get_text(find("sign-0")) == "د. سارة", r.Rlabel_get_text(find("sign-0")))
+app.switch_tab(appmodule.FRONT)
 
 # --- topics
 click("tab-1")
