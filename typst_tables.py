@@ -36,6 +36,14 @@ class TableSpec:
     raw_start: int = 0
     raw_end: int = 0
     has_hash: bool = True
+    # the language the table is set in, when it is inside `#context { set text(lang: "en") table(...) }`
+    # (that wrapper is part of the table: it is read, shown as a setting and written back)
+    lang: str = ""
+    wrapped: bool = False
+
+
+_WRAP_BEFORE_RE = re.compile(r'#context\s*\{\s*set\s+text\s*\(\s*lang\s*:\s*"([A-Za-z-]+)"\s*\)\s*;?\s*$')
+_WRAP_AFTER_RE = re.compile(r"\s*\}")
 
 
 _TABLE_HEAD_RE = re.compile(r"(?<![\w-])#?table\s*\(")
@@ -209,6 +217,14 @@ def find_tables(body: str) -> list[TableSpec]:
             raw_end=close_idx + 1,
             has_hash=m.group(0).startswith("#"),
         )
+        # inside `#context { set text(lang: "en") table(...) }`: the wrapper belongs to the table
+        before = _WRAP_BEFORE_RE.search(body[: m.start()])
+        after = _WRAP_AFTER_RE.match(body, close_idx + 1)
+        if before and after:
+            spec.lang = before.group(1)
+            spec.wrapped = True
+            spec.raw_start = before.start()
+            spec.raw_end = after.end()
         specs.append(spec)
     return specs
 
@@ -321,7 +337,9 @@ def serialize_table(spec: TableSpec) -> str:
         spec.cells.append(TableCell(content="", bracketed=True))
         total_width += 1
 
-    lines: list[str] = ["#table(" if spec.has_hash else "table("]
+    # inside the wrapper it is code: no #
+    has_hash = False if spec.lang else (True if spec.wrapped else spec.has_hash)
+    lines: list[str] = ["#table(" if has_hash else "table("]
     for arg in spec.prelude_args:
         lines.append(f"  {arg},")
 
@@ -344,6 +362,9 @@ def serialize_table(spec: TableSpec) -> str:
         line = "  " + ", ".join(c.as_source() for c in row) + ","
         lines.append(line)
     lines.append(")")
+    if spec.lang:
+        inner = "\n".join("  " + line for line in lines)
+        return f'#context {{\n  set text(lang: "{spec.lang}")\n{inner}\n}}'
     return "\n".join(lines)
 
 

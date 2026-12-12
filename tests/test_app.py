@@ -216,6 +216,30 @@ opened_before = len(app.dialogs)
 app.edit_table_at_cursor(article, editor)
 check("the table under the cursor is opened for editing", len(app.dialogs) == opened_before + 1)
 click("table-save")
+# the language of a table: `#context { set text(lang: "en") table(...) }` is read as a setting of the table
+from typst_tables import find_tables as _find, serialize_table as _ser
+wrapped_src = 'مقدمة\n#context {\nset text(lang: "en")\ntable(\n  columns: 2,\n  strong("a"), "b",\n)\n}\nخاتمة'
+wrapped = _find(wrapped_src)[0]
+check("a table inside the language wrapper is read with its language", wrapped.lang == "en" and wrapped.wrapped, (wrapped.lang, wrapped.wrapped))
+check("and the wrapper is part of what the marker hides", wrapped_src[wrapped.raw_start:wrapped.raw_end].startswith("#context") and wrapped_src[wrapped.raw_start:wrapped.raw_end].endswith("}"))
+shown_text, shown_sources = logic._body_to_display(wrapped_src)
+check("the marker stands for the whole of it", "#context" not in shown_text and shown_text.count("⟦جدول 1⟧") == 1, shown_text)
+check("and the text comes back as it was", logic._display_to_body(shown_text, shown_sources) == wrapped_src)
+wrapped.lang = ""
+check("without a language the table is written alone", _ser(wrapped).startswith("#table(") and "#context" not in _ser(wrapped))
+wrapped.lang = "ar"
+check("and with one, wrapped, as code", _ser(wrapped).startswith("#context {") and 'set text(lang: "ar")' in _ser(wrapped) and "\n  table(" in _ser(wrapped))
+check("a table without the wrapper has no language", _find("x #table(columns: 1, [a])")[0].lang == "")
+old_body = article.body
+click("add-table-0")
+click("table-lang-en")
+type_into("cell-0", "x")
+click("table-save")
+check("a new table can be set in English", 'set text(lang: "en")' in article.body and article.body.count("table(") == old_body.count("table(") + 1, article.body[-160:])
+check("and is listed with its language", find("edit-table-0-1") != r.R_INVALID_ID)
+article.body = old_body
+app.toggle_article(article, True)
+
 # the table editor: widths of the view, and the height of the cells
 click("edit-table-0-0")
 before = r.Rwidget_get_rect(find("cell-0"))

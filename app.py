@@ -851,7 +851,8 @@ class App:
             chips = [self.muted("الجداول:")]
             for number, table in enumerate(tables):
                 rows = max(1, len(table.cells) // max(1, table.columns))
-                chips.append(ui.button(f"جدول {number + 1} · {rows}×{table.columns}", lambda n=number: self.table_editor(article, n),
+                tag = f" · {table.lang.upper()}" if table.lang else ""
+                chips.append(ui.button(f"جدول {number + 1} · {rows}×{table.columns}{tag}", lambda n=number: self.table_editor(article, n),
                                        icon_name="edit", style="flat", tooltip="تعديل الجدول", name=f"edit-table-{index}-{number}"))
             description.append(ui.hbox(*chips, spacing=4))
         ui.add(box, ui.border(ui.vbox(*description, spacing=6), padding=8, radius=8, outline=ui.color(r.R_COLOR_SEPARATOR)))
@@ -1172,7 +1173,28 @@ class App:
                 return False
             spec.prelude_args, spec.columns = parsed[0].prelude_args, parsed[0].columns
             spec.cells, spec.has_hash = parsed[0].cells, parsed[0].has_hash
+            spec.lang, spec.wrapped = parsed[0].lang, parsed[0].wrapped
             return True
+
+        lang_row = ui.hbox(spacing=4)
+
+        def show_lang():
+            """The language of the table: written around it as `#context { set text(lang: ...) ... }`."""
+            ui.clear(lang_row)
+            ui.add(lang_row, self.muted("لغة الجدول:"))
+            options = [("", "بدون"), ("ar", "العربية"), ("en", "الإنجليزية")]
+            if spec.lang and spec.lang not in ("ar", "en"):
+                options.append((spec.lang, spec.lang))
+
+            def choose(code):
+                spec.lang = code
+                show_lang()
+                if state["source"]:
+                    show_source()
+
+            for code, text in options:
+                ui.add(lang_row, ui.button(text, lambda c=code: choose(c), style="primary" if spec.lang == code else "flat",
+                                           name=f"table-lang-{code or 'none'}"))
 
         def show(source: bool):
             if not source and not apply_source():
@@ -1182,6 +1204,7 @@ class App:
             ui.add(tabs, ui.button("جدول", lambda: show(False), icon_name="menu", style="flat" if source else "primary", name="table-grid"))
             ui.add(tabs, ui.button("مصدر Typst", lambda: show(True), icon_name="code", style="primary" if source else "flat", name="table-code"))
             (show_source if source else show_grid)()
+            show_lang()
 
         def save():
             if not apply_source():
@@ -1207,7 +1230,7 @@ class App:
 
         card = self.dialog(
             "محرر الجدول" if number is None else f"تعديل الجدول {number + 1}",
-            tabs, holder,
+            tabs, lang_row, holder,
             self.buttons_row(ui.button("إلغاء", lambda: self.close_dialog(card), style="flat"),
                              ui.button("حفظ", save, style="primary", name="table-save")),
             width=width - 48, height=height - 60,
