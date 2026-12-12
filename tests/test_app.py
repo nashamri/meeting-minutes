@@ -118,11 +118,11 @@ for typed, expected in (("9 ص", "09:00"), ("١٣٣٠", "13:30"), ("5", "17:00")
     check(f"time {typed!r} reads as {expected}", logic._parse_time_text(typed) == expected, logic._parse_time_text(typed))
 check("the list has the half hours", logic._time_choices()[0] == "7:00 ص" and "1:30 م" in logic._time_choices())
 type_combo("time", "x")
-check("a time that is not understood is said, in red", app.bad_time and "لم أفهم" in note("time"), note("time"))
-check("and it stops a save", "time" in app.blocking_problems())
+check("a time that is not understood is kept as written", "x" in meeting.time and meeting.time_digital == "", (meeting.time, meeting.time_digital))
+check("and said to be free text, not an error", "نص حر" in note("time") and "time" not in app.blocking_problems(), note("time"))
 app.show_errors = False
 key(r.R_KEY_BACKSPACE)
-check("the time is understood again once corrected", not app.bad_time and "time" not in app.blocking_problems(), note("time"))
+check("the time is understood again once corrected", meeting.time_digital == "13:30" and "نص حر" not in note("time"), note("time"))
 check("typing makes it dirty", app.is_dirty())
 # --- a save with the form not filled
 meeting.date = "11 / 12 / 2026"
@@ -137,17 +137,26 @@ app.refresh_marks()
 check("the notes go once it is filled", note("name") == "" and note("year") == "", (note("name"), note("year")))
 check("a filled form gives its folder", app.destination() is not None)
 meeting.date, saved_time = "", meeting.time_digital
-meeting.time_digital = ""
+meeting.time_digital, meeting.time = "", ""
 app.switch_tab(appmodule.ARTICLES)
 check("an empty date and time refuse the save", app.destination() is None and app.active_tab == appmodule.FRONT)
 check("and are noted as required", "مطلوب" in note("date") and "مطلوب" in note("time"), (note("date"), note("time")))
 meeting.date = "11 / 12 / 2026"
 r.Rtext_input_set_text(find("date"), "11 / 12 / 2026")
 meeting.time_digital = saved_time
+logic._sync_time_phrase(meeting)
 app.refresh_marks()
-check("a badly written date stops a save", (setattr(meeting, "date", "غلط"), "date" in app.blocking_problems())[1])
+check("a date in its own words is kept, not refused", (setattr(meeting, "date", "غلط"), "date" not in app.blocking_problems())[1])
 meeting.date = "11 / 12 / 2026"
 app.refresh_marks()
+# an older meeting with its own wording: shown and kept, never refused
+saved = (meeting.time, meeting.time_digital)
+meeting.time, meeting.time_digital = "الثانية ععشرة مساءً", ""
+app.build_front()
+check("an older time is shown as it was", app.time_text() == "الثانية ععشرة مساءً" and meeting.time == "الثانية ععشرة مساءً", app.time_text())
+check("and does not stop a save", "time" not in app.blocking_problems() and "نص حر" in r.Rlabel_get_text(app.marks["time"]["note"]))
+meeting.time, meeting.time_digital = saved
+app.build_front()
 click("add-member")
 type_into("member-0", "د. سارة")
 check("member typed", [m.name for m in meeting.members] == ["د. سارة"], meeting.members)

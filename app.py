@@ -384,7 +384,6 @@ class App:
 
         self.marks = {}  # the fields of the form: where their note and red outline are
         self.show_errors = False
-        self.bad_time = False
 
         def field(key, text, widget, **kw):
             """A field with its name above it and a line of notes below (the line keeps its height)."""
@@ -413,20 +412,22 @@ class App:
         def set_date(text):
             m.date = text
             iso = logic._date_from_display(text)
-            info("date", logic._arabic_full_date(iso) if iso else "")
+            info("date", logic._arabic_full_date(iso) if iso else ("نص حر: سيُكتب في المحضر كما هو" if text.strip() else ""))
 
         def set_time(text):
             text = (text or "").strip()
             parsed = logic._parse_time_text(text) if text else ""
-            self.bad_time = parsed is None
-            if parsed is not None:
+            if parsed is None:
+                # not a time the app reads (an older meeting, or its own wording): kept as written
+                m.time_digital, m.time = "", text
+            else:
                 m.time_digital = parsed
                 logic._sync_time_phrase(m)
-            info("time", f"يكتب في المحضر: {m.time}" if parsed and m.time else "")
+            info("time", self.time_note())
 
         iso = logic._date_from_display(m.date)
         date_input = ui.text_input(m.date, set_date, fill=1, name="date", placeholder="اليوم / الشهر / السنة م")
-        time_input = ui.combo(logic._time_choices(), logic._time_display(m.time_digital), set_time, editable=True, name="time")
+        time_input = ui.combo(logic._time_choices(), self.time_text(), set_time, editable=True, name="time")
 
         def picked_date(year, month, day):
             text = logic._date_to_display(f"{year}-{month:02d}-{day:02d}")
@@ -450,8 +451,7 @@ class App:
         ))
         set_number(m.number_num)
         set_date(m.date)
-        set_time(logic._time_display(m.time_digital))
-        self.bad_time = False
+        info("time", self.time_note())
         self.refresh_marks()
 
         ui.add(page, ui.hbox(self.title("الأعضاء"), ui.spacer(),
@@ -480,13 +480,22 @@ class App:
             problems["number"] = "رقم الجلسة يجب أن يكون عدداً صحيحاً"
         if not (m.date or "").strip():
             problems["date"] = "التاريخ مطلوب"
-        elif not logic._date_from_display(m.date):
-            problems["date"] = "اكتب التاريخ هكذا: 11 / 12 / 2026"
-        if getattr(self, "bad_time", False):
-            problems["time"] = "لم أفهم الوقت. مثال: 1:30 م أو 13:30"
-        elif not (m.time_digital or "").strip():
+        if not ((m.time_digital or "").strip() or (m.time or "").strip()):
             problems["time"] = "الوقت مطلوب"
         return problems
+
+    def time_text(self) -> str:
+        """What the time field shows: the time as the app writes it, or the older text as it was."""
+        m = self.meeting
+        return logic._time_display(m.time_digital) if (m.time_digital or "").strip() else (m.time or "")
+
+    def time_note(self) -> str:
+        m = self.meeting
+        if not (m.time or "").strip():
+            return ""
+        if (m.time_digital or "").strip():
+            return f"يكتب في المحضر: {m.time}"
+        return "نص حر: سيُكتب في المحضر كما هو"
 
     def blocking_problems(self) -> dict[str, str]:
         return {key: text for key, text in self.front_problems().items() if key in self._BLOCKING}
