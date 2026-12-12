@@ -216,6 +216,50 @@ opened_before = len(app.dialogs)
 app.edit_table_at_cursor(article, editor)
 check("the table under the cursor is opened for editing", len(app.dialogs) == opened_before + 1)
 click("table-save")
+# a right click on the mark of a table has a menu to edit or delete it
+def click_in(root, name):
+    widget = r.Rwidget_find(root, name)
+    x, y, w, h = r.Rwidget_get_rect(widget)
+    r.Rwindow_inject_mouse_move(app.window, x + w / 2, y + h / 2)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, True)
+    r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_LEFT, False)
+    frames(6)
+
+
+from typst_tables import new_table as _new_table, serialize_table as _serialize_table
+menu_article = Article(title="قائمة", body=_serialize_table(_new_table(2, 2)) + "\n\nنص بعده")
+meeting.articles.append(menu_article)
+app.expanded.add(id(menu_article))
+app.switch_tab(appmodule.ARTICLES)
+app.build_articles()
+frames(4)
+menu_index = len(meeting.articles) - 1
+menu_editor = find(f"body-{menu_index}")
+r.Rwidget_scroll_into_view(menu_editor)
+frames(10)
+mx, my, mw, mh = r.Rwidget_get_rect(menu_editor)
+r.Rwindow_inject_mouse_move(app.window, mx + mw - 30, my + 22)
+r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_RIGHT, True)
+frames(4)
+r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_RIGHT, False)
+frames(4)
+check("a right click on the mark of a table opens its menu", r.Rwidget_find(app.open_menu, "menu-edit") != r.R_INVALID_ID and r.Rwidget_find(app.open_menu, "menu-delete") != r.R_INVALID_ID)
+dialogs_before = len(app.dialogs)
+click_in(app.open_menu, "menu-edit")
+check("and its first entry edits the table", len(app.dialogs) == dialogs_before + 1)
+click("table-save")
+r.Rwindow_inject_mouse_move(app.window, mx + mw - 30, my + 22)
+r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_RIGHT, True)
+frames(4)
+r.Rwindow_inject_mouse_button(app.window, r.R_MOUSE_RIGHT, False)
+frames(4)
+click_in(app.open_menu, "menu-delete")
+check("and the second deletes it, as a step that can be taken back", "table(" not in menu_article.body and "نص بعده" in menu_article.body, menu_article.body)
+app.undo()
+check("undo brings the table back", "table(" in menu_article.body)
+meeting.articles.remove(menu_article)
+app.build_articles()
+
 # the language of a table: `#context { set text(lang: "en") table(...) }` is read as a setting of the table
 from typst_tables import find_tables as _find, serialize_table as _ser
 wrapped_src = 'مقدمة\n#context {\nset text(lang: "en")\ntable(\n  columns: 2,\n  strong("a"), "b",\n)\n}\nخاتمة'

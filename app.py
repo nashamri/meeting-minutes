@@ -378,7 +378,7 @@ class App:
             ),
         )
 
-    def menu(self, anchor: int, entries, width=230) -> None:
+    def menu(self, anchor: int, entries, width=230, at=None) -> None:
         """A small menu under a button. entries: (text, icon, action) or (text, icon, action, remove)."""
         rows = ui.vbox(spacing=2)
         card = ui.border(rows, padding=6, background=ui.color(r.R_COLOR_POPUP),
@@ -393,10 +393,14 @@ class App:
             if action is None:
                 ui.add(rows, self.muted(text, pad=6))
                 continue
-            row = ui.hbox(ui.button(text, lambda a=action: run(a), icon_name=icon_name, style="flat", fill=1), spacing=2)
+            row = ui.hbox(ui.button(text, lambda a=action: run(a), icon_name=icon_name, style="flat", fill=1, name=f"menu-{icon_name}"), spacing=2)
             if len(entry) > 3:
                 ui.add(row, ui.button("", lambda a=entry[3]: run(a), icon_name="close", style="flat", tooltip="حذف القالب"))
             ui.add(rows, row)
+        self.open_menu = card  # (for the tests, which find its entries here)
+        if at is not None:
+            ui.open_popup(self.window, card, at[0], at[1])
+            return
         x, y, _w, h = r.Rwidget_get_rect(anchor)
         ui.open_popup(self.window, card, x, y + h + 2)
 
@@ -851,16 +855,46 @@ class App:
             chips = [self.muted("الجداول:")]
             for number, table in enumerate(tables):
                 rows = max(1, len(table.cells) // max(1, table.columns))
-                tag = f" · {table.lang.upper()}" if table.lang else ""
-                chips.append(ui.button(f"جدول {number + 1} · {rows}×{table.columns}{tag}", lambda n=number: self.table_editor(article, n),
-                                       icon_name="edit", style="flat", tooltip="تعديل الجدول", name=f"edit-table-{index}-{number}"))
+                # the name and a pencil; the size is in the tip, and the language is a small badge
+                chips.append(ui.button(f"جدول {number + 1}", lambda n=number: self.table_editor(article, n),
+                                       icon_name="edit", style="flat", tooltip=f"تعديل الجدول ({rows}×{table.columns})",
+                                       name=f"edit-table-{index}-{number}"))
+                if table.lang:
+                    chips.append(ui.border(ui.label(table.lang.upper(), size=12, bold=True, bold_font=self.bold, role=r.R_COLOR_ACCENT),
+                                           padding=(5, 1, 5, 1), radius=6, background=(*ui.color(r.R_COLOR_ACCENT)[:3], 0.16),
+                                           valign=r.R_VALIGN_CENTER, tooltip="لغة الجدول"))
             description.append(ui.hbox(*chips, spacing=4))
         ui.add(box, ui.border(ui.vbox(*description, spacing=6), padding=8, radius=8, outline=ui.color(r.R_COLOR_SEPARATOR)))
 
-        # a double click on the mark of a table opens it
+        # a double click on the mark of a table opens it; a right click on it has a menu of its own
+        marked = {"table": None, "released": True}
+
         def on_body_event(event):
             if event.type == r.R_EVENT_MOUSE_DOWN and event.button == r.R_MOUSE_LEFT and event.clicks == 2:
                 ui.post(lambda: self.edit_table_at_cursor(article, body_editor))
+            elif event.type == r.R_EVENT_MOUSE_DOWN and event.button == r.R_MOUSE_RIGHT:
+                x, y = event.x, event.y
+                marked["table"], marked["released"] = None, False
+
+                def find_mark():
+                    if marked["released"]:
+                        return  # too late: the button is up already, and the editor has opened its own menu
+                    # the caret goes where the pointer is, as a click would put it: its line says what is under it
+                    r.Rwindow_inject_mouse_move(self.window, x, y)
+                    r.Rwindow_inject_mouse_button(self.window, r.R_MOUSE_LEFT, True)
+                    r.Rwindow_inject_mouse_button(self.window, r.R_MOUSE_LEFT, False)
+                    marked["table"] = self.table_at_cursor(body_editor)
+
+                ui.post(find_mark)
+            elif event.type == r.R_EVENT_MOUSE_UP and event.button == r.R_MOUSE_RIGHT and not marked["released"] and marked["table"] is None:
+                marked["released"] = True
+            elif event.type == r.R_EVENT_MOUSE_UP and event.button == r.R_MOUSE_RIGHT and marked["table"] is not None:
+                number, marked["table"], marked["released"] = marked["table"], None, True
+                self.menu(body_editor, [
+                    ("تعديل الجدول", "edit", lambda: self.table_editor(article, number)),
+                    ("حذف الجدول", "delete", lambda: self.remove_table(article, number)),
+                ], width=190, at=(event.x, event.y))
+                return True  # its menu stands in the place of that of the editor
             return False
 
         ui.on_event(body_editor, on_body_event)
@@ -879,15 +913,42 @@ class App:
             spacing=8,
         ))
 
-    def edit_table_at_cursor(self, article: Article, editor: int) -> None:
-        """The table whose mark is on the line of the cursor (a double click on it) is edited."""
+    def table_at_cursor(self, editor: int) -> int | None:
+        """The number (from 0) of the table whose mark is on the line of the caret."""
         line, _column = r.Rtext_editor_get_cursor(editor)
         lines = (r.Rtext_editor_get_text(editor) or "").split("\n")
         if not 0 <= line < len(lines):
-            return
+            return None
         found = re.search(r"⟦جدول (\d+)⟧", lines[line])
-        if found:
-            self.table_editor(article, int(found.group(1)) - 1)
+        return int(found.group(1)) - 1 if found else None
+
+    def remove_table(self, article: Article, number: int) -> None:
+        tables = find_tables(article.body)
+        if number >= len(tables):
+            return
+        spec = tables[number]
+        before = article.body
+        end = spec.raw_end + (1 if before[spec.raw_end: spec.raw_end + 1] == "\n" else 0)
+        after = before[: spec.raw_start] + before[end:]
+
+        def do():
+            article.body = after
+            self.toggle_article(article, True)
+
+        def undo():
+            if article.body != after:
+                self.notify("لا يمكن التراجع عن حذف الجدول: عُدّل نص الموضوع بعده.", "warning")
+                return
+            article.body = before
+            self.toggle_article(article, True)
+
+        self.record("حذف جدول", do, undo, undoable_message="حُذف الجدول")
+
+    def edit_table_at_cursor(self, article: Article, editor: int) -> None:
+        """The table whose mark is on the line of the cursor (a double click on it) is edited."""
+        number = self.table_at_cursor(editor)
+        if number is not None:
+            self.table_editor(article, number)
 
     def add_article(self) -> None:
         article = Article()
