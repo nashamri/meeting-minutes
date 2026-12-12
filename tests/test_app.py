@@ -123,6 +123,7 @@ key(r.R_KEY_BACKSPACE)
 check("the time is understood again once corrected", not app.bad_time and "time" not in app.blocking_problems(), note("time"))
 check("typing makes it dirty", app.is_dirty())
 # --- a save with the form not filled
+meeting.date = "11 / 12 / 2026"
 saved_name, saved_year = meeting.name, meeting.academic_year
 meeting.name, meeting.academic_year = "", ""
 app.switch_tab(appmodule.ARTICLES)
@@ -133,14 +134,18 @@ meeting.name, meeting.academic_year = saved_name, saved_year
 app.refresh_marks()
 check("the notes go once it is filled", note("name") == "" and note("year") == "", (note("name"), note("year")))
 check("a filled form gives its folder", app.destination() is not None)
-meeting.date = ""
+meeting.date, saved_time = "", meeting.time_digital
 meeting.time_digital = ""
-asked = []
-app.confirm = lambda heading, text, ok, action: asked.append(text)
-app.compile()
-check("an export without date and time asks first", len(asked) == 1 and "التاريخ" in asked[0] and "الوقت" in asked[0], asked)
-meeting.date, meeting.time_digital = "11 / 12 / 2026", "13:30"
-del app.confirm
+app.switch_tab(appmodule.ARTICLES)
+check("an empty date and time refuse the save", app.destination() is None and app.active_tab == appmodule.FRONT)
+check("and are noted as required", "مطلوب" in note("date") and "مطلوب" in note("time"), (note("date"), note("time")))
+meeting.date = "11 / 12 / 2026"
+r.Rtext_input_set_text(find("date"), "11 / 12 / 2026")
+meeting.time_digital = saved_time
+app.refresh_marks()
+check("a badly written date stops a save", (setattr(meeting, "date", "غلط"), "date" in app.blocking_problems())[1])
+meeting.date = "11 / 12 / 2026"
+app.refresh_marks()
 click("add-member")
 type_into("member-0", "د. سارة")
 check("member typed", [m.name for m in meeting.members] == ["د. سارة"], meeting.members)
@@ -285,6 +290,7 @@ check("template restores members", [m.name for m in meeting.members] == ["د. س
 
 # --- saving over another meeting asks first
 meeting.number_num = "7"
+meeting.academic_year, meeting.date, meeting.time_digital = "1448هـ", "11 / 12 / 2026", "13:30"
 before = (folder / "main.typ").read_bytes()
 app.save()
 frames()

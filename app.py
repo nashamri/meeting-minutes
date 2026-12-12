@@ -461,8 +461,8 @@ class App:
     def set_name(self, text: str) -> None:
         self.meeting.name = text
 
-    # what the form needs: these stop a save; the date and the time only ask a question when exporting
-    _BLOCKING = ("name", "year", "number", "time")
+    # what the form needs: any of these stops a save
+    _BLOCKING = ("name", "year", "number", "date", "time")
 
     def front_problems(self) -> dict[str, str]:
         m = self.meeting
@@ -476,10 +476,14 @@ class App:
             problems["number"] = "رقم الجلسة مطلوب"
         elif not number.isdigit():
             problems["number"] = "رقم الجلسة يجب أن يكون عدداً صحيحاً"
-        if (m.date or "").strip() and not logic._date_from_display(m.date):
+        if not (m.date or "").strip():
+            problems["date"] = "التاريخ مطلوب"
+        elif not logic._date_from_display(m.date):
             problems["date"] = "اكتب التاريخ هكذا: 11 / 12 / 2026"
         if getattr(self, "bad_time", False):
             problems["time"] = "لم أفهم الوقت. مثال: 1:30 م أو 13:30"
+        elif not (m.time_digital or "").strip():
+            problems["time"] = "الوقت مطلوب"
         return problems
 
     def blocking_problems(self) -> dict[str, str]:
@@ -1321,12 +1325,6 @@ class App:
     # --- PDF -----------------------------------------------------------------
 
     def compile(self) -> None:
-        m = self.meeting
-        empty = [text for value, text in ((m.date, "التاريخ"), (m.time_digital, "الوقت")) if not (value or "").strip()]
-        if empty and not self.blocking_problems():
-            self.confirm("بيانات ناقصة", "لم يُكتب " + " ولا ".join(empty) + ": سيظهر فارغاً في المحضر. هل تريد التصدير؟",
-                         "تصدير", lambda: self.save(then=self.start_compile))
-            return
         self.save(then=self.start_compile)
 
     def start_compile(self, folder: Path) -> None:
