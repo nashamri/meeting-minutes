@@ -59,3 +59,16 @@ packaging/linux/build.sh     # dist/meeting-minutes-x86_64.AppImage, built on Li
   more than 1 GB, and suggestions at once.
 - Packages: a Windows zip so far; no AppImage or macOS build yet.
 
+
+## Releasing
+
+Nothing runs on an ordinary push. Change `version` in `pyproject.toml`, commit, then push a tag:
+
+```
+git tag v1.8.0 && git push origin v1.8.0
+```
+
+`.github/workflows/release.yml` then runs the tests (on the software Vulkan driver) and builds the AppImage and the
+Windows zip, and, if all three succeed, makes the GitHub release with both files. The tag has to match the version
+in `pyproject.toml`. A tag with a hyphen, such as `v1.8.0-rc1`, makes a pre-release, which the update check of the
+app does not see: use one to try the workflow.

@@ -1,0 +1,96 @@
+name: Release
+
+# Runs only when a version tag is pushed (git tag v1.8.0 && git push origin v1.8.0): nothing runs on an
+# ordinary push. A tag with a hyphen (v1.8.0-rc1) makes a pre-release, which the update check ignores.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  # the same nixpkgs as flake.lock, so that the CI builds what the developer builds
+  NIX_PATH: nixpkgs=https://github.com/NixOS/nixpkgs/archive/a349d4b3ce421fa2a68b233bf13609665ebf0884.tar.gz
+
+jobs:
+  # --- the tests, on the software Vulkan driver (lavapipe): a runner has no GPU --------------------
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag matches the version of the app
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          tag="${tag%%-*}"
+          version=$(grep -m1 '^version' pyproject.toml | sed 's/.*"\(.*\)".*/\1/')
+          if [ "$tag" != "$version" ]; then
+            echo "the tag is $GITHUB_REF_NAME but pyproject.toml says $version"
+            exit 1
+          fi
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          nix_path: ${{ env.NIX_PATH }}
+
+      - name: Tests
+        run: |
+          mesa=$(nix-build --no-out-link '<nixpkgs>' -A mesa)
+          export VK_DRIVER_FILES="$mesa/share/vulkan/icd.d/lvp_icd.x86_64.json"
+          bash tests/run.sh
+
+  # --- the AppImage ---------------------------------------------------------------------------------
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+      - uses: cachix/install-nix-action@v31
+        with:
+          nix_path: ${{ env.NIX_PATH }}
+      - name: Build
+        run: packaging/linux/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/meeting-minutes-x86_64.AppImage
+          if-no-files-found: error
+
+  # --- the Windows zip (built on Linux) -----------------------------------------------------------
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+      - uses: cachix/install-nix-action@v31
+        with:
+          nix_path: ${{ env.NIX_PATH }}
+      - name: Build
+        run: packaging/windows/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/meeting-minutes-windows.zip
+          if-no-files-found: error
+
+  # --- the release: only when the tests and both builds succeeded -----------------------------------
+  release:
+    needs: [test, linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/meeting-minutes-x86_64.AppImage
+            dist/meeting-minutes-windows.zip
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
