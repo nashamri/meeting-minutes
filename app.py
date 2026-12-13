@@ -35,6 +35,7 @@ from main import (
     load_ui_font,
     UI_FONTS,
     load_update_last_seen,
+    load_welcome_seen,
     remove_article_template,
     remove_meeting_template,
     remove_recent_meeting,
@@ -51,6 +52,7 @@ from table_editor import open_table_editor
 from letters_tab import build_letters
 from tabs import ARTICLES, END, FRONT, LETTERS, PDF, TABS
 from typst_tables import find_tables
+from welcome_dialog import open_welcome_dialog
 
 _MEETING_FIELDS = (
     "name", "number", "number_num", "date", "time", "time_digital",
@@ -146,6 +148,7 @@ class App:
         r.Rtimer_create(0.12, True, self._size_timer)
         self.recovery_pending = recovery.load_recovery() is not None
         ui.later(0.5, self.offer_recovery)
+        ui.later(1.0, self.welcome_first_time)
         if not os.environ.get("MEETING_MINUTES_NO_UPDATE_CHECK"):
             threading.Thread(target=self._check_for_update, daemon=True).start()
 
@@ -308,7 +311,7 @@ class App:
     def dialog(self, heading: str, *children, width=420, height=-1, on_closed=None) -> int:
         """Opens a dialog and returns its widget (close it with close_dialog)."""
         card = ui.border(
-            ui.vbox(self.title(heading), *children, spacing=10),
+            ui.vbox(*([self.title(heading)] if heading else []), *children, spacing=10),
             padding=16, background=ui.color(r.R_COLOR_POPUP), radius=10,
             width=min(width, self.window_size()[0] - 48), height=height,
         )
@@ -1869,6 +1872,7 @@ class App:
             ("الخطابات", "Ctrl+5", r.R_KEY_5, False, lambda: self.switch_tab(LETTERS), True),
             (theme, "", None, False, self.toggle_theme, True),
             ("الإعدادات", "", None, False, self.open_settings, True),
+            ("جولة تعريفية", "", None, False, self.open_welcome, True),
             ("حول التطبيق", "", None, False, self.open_about, True),
             ("اختصارات لوحة المفاتيح", "", None, False, self.show_shortcuts, True),
             ("فتح PDF في القارئ الافتراضي", "", None, False, lambda: self.open_external(self.pdf_path), has_pdf),
@@ -1963,11 +1967,24 @@ class App:
         self.menu(anchor, [
             ("الوضع الفاتح" if dark else "الوضع الداكن", "sun" if dark else "moon", self.toggle_theme),
             ("الإعدادات", "settings", self.open_settings),
+            ("جولة تعريفية", "help", self.open_welcome),
             ("حول التطبيق", "info", self.open_about),
         ])
 
     def open_settings(self) -> None:
         open_settings_dialog(self)
+
+    def open_welcome(self) -> None:
+        open_welcome_dialog(self)
+
+    def welcome_first_time(self) -> None:
+        """The first time the app starts (and no copy waits to be restored), the welcome dialog opens."""
+        if os.environ.get("MEETING_MINUTES_NO_WELCOME") or load_welcome_seen():
+            return
+        if self.dialogs or self.recovery_pending:
+            ui.later(1.0, self.welcome_first_time)  # something else is being asked: after it
+            return
+        self.open_welcome()
 
     def show_shortcuts(self) -> None:
         entries = [(text, shortcut) for text, shortcut, *_ in self.commands() if shortcut]

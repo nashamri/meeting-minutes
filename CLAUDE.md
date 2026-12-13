@@ -23,7 +23,7 @@ I test". They don't worry about font licences.
 
 - `main.py`: entry, config (`CONFIG_DIR`, `config.json`; atomic save, unreadable file kept as `config.json.broken-<mtime>`).
   Keys: theme, look, ui_font, font, title_font, personal_dict, article_templates, meeting_templates, recent_meetings,
-  known_targets, letter_recipients, letter_colleges, letter_coauthors, signer_name, signature_image, meetings_root, update_last_seen_version.
+  known_targets, letter_recipients, letter_colleges, letter_coauthors, signer_name, signature_image, welcome_seen, meetings_root, update_last_seen_version.
 - `app.py` (~2000 lines): class `App`, the main UI, autosave, preview/resize, new-meeting dialog, templates.
 - `tabs.py` (`TABS`, `FRONT, ARTICLES, END, PDF`), `table_editor.py`, `spell_dialog.py`, `search_dialog.py`,
   `settings_dialog.py`: dialogs and tabs extracted from `app.py`; `App` has thin delegates.
@@ -35,6 +35,8 @@ I test". They don't worry about font licences.
   recipient/title/number when the PDFs are made; any other name (older letters) is never renamed. The secretary's name
   (`signer_name`) goes to `lib/constants.typ` and her/his picture (`signature_image`) is copied to `lib/my-signature.<ext>` on every save.
   The `letters/` folder is never cleaned; files that are not letters are ignored.
+- `welcome_dialog.py`: the four-page welcome dialog (a Carousel with its own buttons), opened once at the first start
+  (`welcome_seen` in the config) and from the menu. Tests and smoke checks set `MEETING_MINUTES_NO_WELCOME=1`.
 - `models.py` (`Meeting`, `Article`, `Member`), `typst_io.py` (read/write a meeting folder), `typst_tables.py`,
   `typst_runner.py`, `spell_check.py` (Hunspell), `underline.py`, `logic.py`, `rvui.py` (UI helpers), `recovery.py`.
 - A meeting is a folder of Typst files (`main.typ`, one file per topic, `lib/`), readable and hand-editable. Keep
@@ -69,9 +71,8 @@ I test". They don't worry about font licences.
   `flake.lock` rev through `NIX_PATH`.
 - **Release**: bump `version` in `pyproject.toml` (line 3) and `uv.lock` (line 24); commit; push `main`;
   `git tag vX.Y.Z`; `git push origin vX.Y.Z`; `gh run watch <id>`. Ask before tagging or deleting tags/releases.
-- Current state: v2.0.1 released; `pyproject.toml` is 2.0.2, unreleased. The `v2.0.2-rc1` pre-release and tag still
-  exist (user hasn't said to delete). The Node 24 action bumps (checkout@v7, upload-artifact@v7,
-  download-artifact@v8, action-gh-release@v3) have not run in CI yet: the real v2.0.2 run is their first test.
+- Current state: v2.1.1 tagged (the letters tab and the settings for the secretary's name and signature came with 2.1.0). The
+  `v2.0.2-rc1` pre-release and tag were deleted. The Node 24 action bumps have run fine in CI since v2.0.2.
 
 ## Open ideas (offered, not started)
 

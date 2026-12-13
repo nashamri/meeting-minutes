@@ -531,3 +531,13 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def load_welcome_seen() -> bool:
+    return _load_config().get("welcome_seen") is True
+
+
+def save_welcome_seen(seen: bool = True) -> None:
+    data = _load_config()
+    data["welcome_seen"] = bool(seen)
+    _save_config(data)

@@ -41,6 +41,7 @@ _editor_cb = r.RTextEditorChangedCallback(lambda w, u: _call("change", w, r.Rtex
 _combo_cb = r.RComboBoxChangedCallback(lambda w, i, u: _call("change", w, r.Rcombo_box_get_text(w) or ""))
 _combo_text_cb = r.RComboBoxTextCallback(lambda w, t, u: _call("change", w, _text(t)))
 _spin_cb = r.RSpinBoxChangedCallback(lambda w, v, u: _call("change", w, v))
+_carousel_cb = r.RCarouselPageChangedCallback(lambda w, page, u: _call("change", w, page))
 _date_cb = r.RDateChangedCallback(lambda w, y, m, d, u: _call("change", w, y, m, d))
 _time_cb = r.RTimeChangedCallback(lambda w, h, m, s, u: _call("change", w, h, m))
 _event_cb = r.RWidgetEventCallback(lambda w, e, u: int(bool(_call("event", w, e.contents))))
@@ -342,6 +343,18 @@ def spin(value, minimum, maximum, on_change=None, *, step=1, decimals=0, **kw):
     if on_change is not None:
         _handlers[("change", widget)] = on_change
         r.Rspin_box_set_changed_callback(widget, _spin_cb)
+    return _place(widget, **kw)
+
+
+def carousel(pages, on_change=None, **kw):
+    """Pages shown one at a time (swiped, or moved with the keys); the step buttons are the caller's own."""
+    widget = r.Rcarousel_create()
+    for page in pages:
+        add(widget, page)
+    r.Rcarousel_set_arrows_visible(widget, False)
+    if on_change is not None:
+        _handlers[("change", widget)] = on_change
+        r.Rcarousel_set_page_changed_callback(widget, _carousel_cb)
     return _place(widget, **kw)
 
 

@@ -1050,6 +1050,29 @@ check("a file that is not a letter is left alone", all(x.file != junk for x in l
 app.switch_tab(appmodule.FRONT)
 
 
+# --- the welcome dialog
+check("the welcome dialog has not been seen on a fresh config", not main.load_welcome_seen())
+app.open_welcome()
+frames()
+welcome = find("welcome-pages")
+check("the welcome dialog opens, with four pages", welcome != r.R_INVALID_ID and r.Rcarousel_get_page_count(welcome) == 4, r.Rcarousel_get_page_count(welcome) if welcome != r.R_INVALID_ID else None)
+check("it starts on the first page, without a Back button", r.Rcarousel_get_page(welcome) == 0 and r.Rwidget_get_visibility(find("welcome-prev")) == r.R_COLLAPSED)
+click("welcome-next")
+frames(40)
+check("Next goes to the second page", r.Rcarousel_get_page(welcome) == 1, r.Rcarousel_get_page(welcome))
+click("welcome-next")
+frames(40)
+type_into("welcome-signer", "x")
+check("what is typed on a page is saved at once", main.load_signer_name().endswith("x"), main.load_signer_name())
+click("welcome-next")
+frames(40)
+check("the last page is the fourth", r.Rcarousel_get_page(welcome) == 3, r.Rcarousel_get_page(welcome))
+click("welcome-next")
+frames(10)
+check("Start closes the dialog and it is not shown again", not app.dialogs and main.load_welcome_seen())
+main.save_signer_name("")
+
+
 r.Rshutdown()
 print(f"{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)
