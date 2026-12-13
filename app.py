@@ -1767,10 +1767,8 @@ class App:
             if not state["filtered"]:
                 ui.add(rows, self.muted("لا توجد نتائج", pad=8))
             for index, (text, hint, action, remove) in enumerate(state["filtered"]):
-                row = ui.hbox(ui.button(text, lambda i=index: accept(i), style="primary" if index == state["selected"] else "flat",
-                                        fill=1, name=f"pick-{index}"), spacing=6)
-                if hint:
-                    ui.add(row, self.muted(hint))
+                row = ui.hbox(ui.button(text, lambda i=index: accept(i), style="primary" if index == state["selected"] else "flat", align="start",
+                                        hint=hint, fill=1, name=f"pick-{index}"), spacing=6)
                 if remove is not None:
                     ui.add(row, ui.button("", lambda e=state["filtered"][index]: forget(e), icon_name="close", style="flat", tooltip="إزالة من القائمة"))
                 ui.add(rows, row)
