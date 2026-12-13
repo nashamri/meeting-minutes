@@ -9,6 +9,7 @@ Lookup order:
 from __future__ import annotations
 
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -55,3 +56,31 @@ def typst_font_dir() -> Path | None:
         if p.suffix.lower() in (".ttf", ".otf", ".ttc"):
             return candidate
     return None
+
+
+def font_args() -> list[str]:
+    """With bundled fonts, typst uses only those: the same PDF on every machine."""
+    fonts = typst_font_dir()
+    return ["--font-path", str(fonts), "--ignore-system-fonts"] if fonts else []
+
+
+def compile_file(source: Path, output: Path | str, root: Path | None = None, ppi: int | None = None, timeout: float = 60) -> str:
+    """Compiles a Typst file (to a PDF, or to pictures when `output` is a PNG pattern and `ppi` is given).
+    Returns "" when it worked, else what typst said (or why it could not run)."""
+    typst = find_typst()
+    if typst is None:
+        return "لم يتم العثور على برنامج typst. الرجاء تثبيته."
+    command = [str(typst), "compile", *font_args()]
+    if root is not None:
+        command += ["--root", str(root)]
+    command += [str(source), str(output)]
+    if ppi is not None:
+        command += ["--ppi", str(ppi)]
+    extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+    try:
+        result = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)
+    if result.returncode == 0:
+        return ""
+    return (result.stderr or result.stdout).strip()[:400] or "خطأ غير معروف"

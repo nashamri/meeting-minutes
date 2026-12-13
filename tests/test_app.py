@@ -1034,6 +1034,21 @@ if find_typst() is not None:
     check("and so do the PDFs", all(x.file.with_suffix(".pdf").is_file() for x in after.values()) and not list((lfolder / "letters").glob("*.tmp")))
     check("every letter has its PDF", all(x.file.with_suffix(".pdf").is_file() for x in after.values()), [x.file.name for x in after.values()])
     check("the names typed are remembered", "الهندسة" in main.load_known_names("letter_colleges"), main.load_known_names("letter_colleges"))
+    app.switch_tab(appmodule.LETTERS)
+    click(f"letter-preview-{after['hr'].file.stem}")
+    check("the preview of a letter opens", until(lambda: find("letter-preview-view") != r.R_INVALID_ID, 60), app.dialogs)
+    check("it is a dialog with its own close button", find("letter-preview-close") != r.R_INVALID_ID)
+    click("letter-preview-close")
+    frames(10)
+    check("and it closes", not app.dialogs)
+    real_view = r.Rpdf_is_available
+    r.Rpdf_is_available = lambda: 0  # a machine without PDFium: the pages are shown as pictures
+    click(f"letter-preview-{after['hr'].file.stem}")
+    check("without PDFium the preview shows pictures of the pages", until(lambda: find("letter-preview-view") != r.R_INVALID_ID, 60) and r.Rwidget_get_type(find("letter-preview-view")) == r.R_WIDGET_SCROLL_BOX)
+    click("letter-preview-close")
+    frames(10)
+    r.Rpdf_is_available = real_view
+    print("info  PDFium available here:", bool(real_view()))
 else:
     print("skip  no typst here: the PDFs of the letters are not made")
 # the folder of an older meeting stays as it is: a letter written by hand is read, not rewritten

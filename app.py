@@ -44,7 +44,7 @@ from main import (
 )
 from models import ATTENDANCE_OPTIONS, Article, Meeting, Member
 from typst_io import read_meeting, write_meeting
-from typst_runner import find_typst, typst_font_dir
+from typst_runner import find_typst, font_args
 from search_dialog import open_search_dialog
 from settings_dialog import open_settings_dialog
 from spell_dialog import checker as _spell, open_spell_dialog
@@ -68,9 +68,7 @@ def _position(items, item) -> int:
 
 
 def _font_args() -> list[str]:
-    # with bundled fonts, typst uses only those: the same PDF on every machine
-    fonts = typst_font_dir()
-    return ["--font-path", str(fonts), "--ignore-system-fonts"] if fonts else []
+    return font_args()
 
 
 class App:
