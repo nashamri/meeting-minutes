@@ -60,6 +60,21 @@ def build_letters(app) -> None:
             ui.add(page, _letter_row(app, folder, letter, None, letters))
 
 
+_KIND, _NOTE, _ICON = 130, 92, 34  # the widths of the first column, of the state of the PDF, and of an icon button: the header above the rows uses them
+
+
+def _columns_header(app) -> int:
+    """The names of the columns of the letters of a topic (the fields have no label of their own)."""
+    heading = lambda text, tip, fill: ui.label(text, size=13, role=r.R_COLOR_TEXT_PLACEHOLDER, fill=fill, tooltip=tip)
+    return ui.hbox(
+        ui.label("", width=_KIND),
+        heading("المرسل إليه", "الجهة التي يُوجَّه إليها الخطاب: «سعادة …». للكلية: اسم الكلية فقط.", 3),
+        heading("المُعِدّ", "اسم من أعدّ الخطاب: يُكتب بخط صغير في زاوية الخطاب. اختياري.", 2),
+        ui.label("", width=_NOTE + 2 * _ICON + 12),
+        spacing=6,
+    )
+
+
 def _topic_card(app, folder: Path, topic: L.Topic, mine, letters) -> int:
     tint = ui.color(r.R_COLOR_ACCENT)
     badge = ui.border(ui.label(str(topic.number), bold=True, bold_font=app.bold, role=r.R_COLOR_ACCENT, halign=r.R_HALIGN_CENTER),
@@ -68,13 +83,16 @@ def _topic_card(app, folder: Path, topic: L.Topic, mine, letters) -> int:
         ui.button(f"+ {L.KINDS[kind][0]}", lambda k=kind: add_letter(app, folder, topic, k), style="flat",
                   name=f"letter-add-{kind}-{topic.number}")
         for kind in (L.HR, L.COLLEGE, L.UNI)
+        if not any(x.kind == kind for x in mine)  # one letter of each kind for a topic: the button goes once it is there
     ]
     rows = [_letter_row(app, folder, x, topic, letters) for x in mine]
+    header = [_columns_header(app)] if any(x.kind != L.UNI for x in mine) else []
     return ui.border(
         ui.vbox(
             ui.hbox(badge, ui.label(_topic_name(topic.stem), bold=True, bold_font=app.bold, fill=1), spacing=10),
+            *header,
             *rows,
-            ui.hbox(*adds, spacing=4),
+            ui.hbox(*adds, spacing=4) if adds else None,
             spacing=8,
         ),
         padding=10, outline=ui.color(r.R_COLOR_SEPARATOR),
@@ -113,18 +131,23 @@ def _letter_row(app, folder: Path, letter: L.Letter, topic: L.Topic | None, lett
 
     state = L.pdf_state(letter, folder)
     if topic is not None and letter.kind != L.UNI and letter.number != topic.number:
-        note = ui.label("الرقم سيتغيّر", size=13, role=r.R_COLOR_WARNING, tooltip="رقم الموضوع في المحضر تغيّر: يُحدَّث عند التصدير")
+        note = ui.label("الرقم سيتغيّر", size=13, role=r.R_COLOR_WARNING, width=_NOTE, tooltip="رقم الموضوع في المحضر تغيّر: يُحدَّث عند التصدير")
     else:
         text, role = {"none": ("", None), "old": ("PDF قديم", r.R_COLOR_WARNING), "done": ("PDF جاهز", r.R_COLOR_SUCCESS)}[state]
-        note = ui.label(text, size=13, role=role)
-    opener = ui.button("", lambda: app.open_external(letter.file.with_suffix(".pdf")), icon_name="external-link", style="flat",
-                       tooltip="فتح PDF") if state != "none" else None
-    remove = ui.button("", lambda: remove_letter(app, letter), icon_name="delete", style="flat", tooltip="حذف الخطاب", name=f"letter-del-{name}")
+        note = ui.label(text, size=13, role=role, width=_NOTE)
+    if state != "none":
+        opener = ui.button("", lambda: app.open_external(letter.file.with_suffix(".pdf")), icon_name="external-link", style="flat",
+                           tooltip="فتح PDF", width=_ICON)
+    else:
+        opener = ui.label("", width=_ICON)  # the room of the button (a spacer would give none: it has no width of its own), so the fields keep their columns
+    remove = ui.button("", lambda: remove_letter(app, letter), icon_name="delete", style="flat", tooltip="حذف الخطاب", width=_ICON, name=f"letter-del-{name}")
     kind = ui.label(L.KINDS[letter.kind][0], width=130, bold=True, bold_font=app.bold)
     return ui.hbox(kind, *fields, note, opener, remove, spacing=6)
 
 
 def add_letter(app, folder: Path, topic: L.Topic, kind: str) -> None:
+    if any(x.kind == kind and x.article == topic.stem for x in L.read_letters(folder)):
+        return
     letter = L.Letter(kind, topic.stem, topic.number, L.DEFAULT_RECIPIENT if kind == L.HR else "")
     try:
         L.write_letter(folder, letter)

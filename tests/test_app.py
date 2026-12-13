@@ -999,6 +999,10 @@ check("the withdrawn topic has no letters", find("letter-add-hr-1") != r.R_INVAL
 click("letter-add-hr-1")
 click("letter-add-college-2")
 click("letter-add-uni-1")
+check("a topic has one letter of each kind: the buttons are gone once they are made", all(find(f"letter-add-{k}-1") == r.R_INVALID_ID for k in ("hr", "uni")) and find("letter-add-college-2") == r.R_INVALID_ID)
+import letters_tab
+letters_tab.add_letter(app, lfolder, letters_io.topics(lfolder)[0], "hr")
+check("and a second one of a kind is refused", len([x for x in letters_io.read_letters(lfolder) if x.kind == "hr"]) == 1)
 letters = {x.kind: x for x in letters_io.read_letters(lfolder)}
 check("three letters are written", sorted(letters) == ["college", "hr", "uni"], sorted(letters))
 check("an office letter starts with the usual office", letters["hr"].recipient == letters_io.DEFAULT_RECIPIENT, letters["hr"].recipient)
