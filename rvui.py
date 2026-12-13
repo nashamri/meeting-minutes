@@ -40,6 +40,7 @@ _commit_cb = r.RTextChangedCallback(lambda w, t, u: _call("commit", w, _text(t))
 _editor_cb = r.RTextEditorChangedCallback(lambda w, u: _call("change", w, r.Rtext_editor_get_text(w)))
 _combo_cb = r.RComboBoxChangedCallback(lambda w, i, u: _call("change", w, r.Rcombo_box_get_text(w) or ""))
 _combo_text_cb = r.RComboBoxTextCallback(lambda w, t, u: _call("change", w, _text(t)))
+_spin_cb = r.RSpinBoxChangedCallback(lambda w, v, u: _call("change", w, v))
 _date_cb = r.RDateChangedCallback(lambda w, y, m, d, u: _call("change", w, y, m, d))
 _time_cb = r.RTimeChangedCallback(lambda w, h, m, s, u: _call("change", w, h, m))
 _event_cb = r.RWidgetEventCallback(lambda w, e, u: int(bool(_call("event", w, e.contents))))
@@ -327,6 +328,20 @@ def editor(value="", on_change=None, *, min_rows=2, max_rows=18, chars_per_row=9
         _fitted[widget] = refit
         later(0.08, refit)  # once the layout has given it its width
         later(0.5, refit)
+    return _place(widget, **kw)
+
+
+def spin(value, minimum, maximum, on_change=None, *, step=1, decimals=0, **kw):
+    """A number field: it takes digits only, and keeps the value between the two limits."""
+    widget = r.Rwidget_create(r.R_WIDGET_SPIN_BOX)
+    r.Rspin_box_set_range(widget, float(minimum), float(maximum))
+    r.Rspin_box_set_step(widget, float(step))
+    r.Rspin_box_set_decimals(widget, decimals)
+    r.Rspin_box_set_buttons(widget, True)
+    r.Rspin_box_set_value(widget, float(value))
+    if on_change is not None:
+        _handlers[("change", widget)] = on_change
+        r.Rspin_box_set_changed_callback(widget, _spin_cb)
     return _place(widget, **kw)
 
 
