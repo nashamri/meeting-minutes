@@ -173,12 +173,15 @@ def button(text="", on_click=None, *, icon_name=None, style="default", align="ce
     """align: where the icon and the text of a button with both sit: "center", or "start" (the right in Arabic)."""
     widget = r.Rwidget_create(r.R_WIDGET_BUTTON)
     if hint and text:  # the hint (a shortcut) sits inside the button, at its end, so the highlight holds it
-        add(widget, hbox(label(text, fill=1, halign=r.R_HALIGN_LEFT), label(hint, size=13, role=r.R_COLOR_TEXT_PLACEHOLDER, width=110, halign=r.R_HALIGN_RIGHT), spacing=8, halign=r.R_HALIGN_FILL, valign=r.R_VALIGN_CENTER))
+        add(widget, hbox(label(text, wrap=True, fill=1, halign=r.R_HALIGN_LEFT), label(hint, size=13, role=r.R_COLOR_TEXT_PLACEHOLDER, width=110, halign=r.R_HALIGN_RIGHT), spacing=8, halign=r.R_HALIGN_FILL, valign=r.R_VALIGN_CENTER))
     elif icon_name and text:
         placed = r.R_HALIGN_LEFT if align == "start" else r.R_HALIGN_CENTER  # (left is the start: it turns with the direction)
-        add(widget, hbox(icon(icon_name, size=16), label(text), spacing=6, halign=placed, valign=r.R_VALIGN_CENTER))
+        if align == "start":  # a long text wraps inside the button instead of running over what is beside it
+            add(widget, hbox(icon(icon_name, size=16), label(text, wrap=True, fill=1), spacing=6, halign=r.R_HALIGN_FILL, valign=r.R_VALIGN_CENTER))
+        else:
+            add(widget, hbox(icon(icon_name, size=16), label(text), spacing=6, halign=placed, valign=r.R_VALIGN_CENTER))
     elif text and align == "start":
-        add(widget, hbox(label(text), halign=r.R_HALIGN_LEFT, valign=r.R_VALIGN_CENTER))
+        add(widget, hbox(label(text, wrap=True, fill=1), halign=r.R_HALIGN_FILL, valign=r.R_VALIGN_CENTER))
     elif icon_name:
         add(widget, icon(icon_name))
     else:
