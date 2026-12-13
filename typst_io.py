@@ -3,8 +3,16 @@ import re
 import shutil
 from pathlib import Path
 
-from main import load_font, load_font_size, load_title_font, load_title_size
+from main import (
+    load_font,
+    load_font_size,
+    load_signature_image,
+    load_signer_name,
+    load_title_font,
+    load_title_size,
+)
 from models import Article, Meeting, Member
+from letters_io import SIGNATURE_STEM, SIGNATURE_SUFFIXES, retarget, signature_files
 
 _RESOURCE_ROOT = Path(__file__).resolve().parent
 _LIB_TEMPLATE_DIR = _RESOURCE_ROOT / "assets" / "meeting_template" / "lib"
@@ -60,6 +68,7 @@ def _render_constants(meeting: Meeting) -> str:
         f'#let meeting-time-digital = "{q(meeting.time_digital)}"\n'
         f'#let meeting-name = "{q(meeting.name)}"\n'
         f'#let academic-year = "{q(meeting.academic_year)}"\n'
+        f'#let signer-name = "{q(load_signer_name())}"\n'
     )
 
 
@@ -149,6 +158,22 @@ def _write_text(path: Path, text: str) -> None:
 _OWN_ARTICLE_FILE = re.compile(r"^(\d{2,}_.+|article-\d+)\.typ$")
 
 
+def _install_signature(lib_dir: Path) -> None:
+    """Copies the picture of the signature chosen in the settings to lib/my-signature.<ext> (the letters use it).
+    Nothing chosen, or the file is gone: the one already in lib/ stays."""
+    source = load_signature_image()
+    if source is None or source.suffix.lower() not in SIGNATURE_SUFFIXES or not source.is_file():
+        return
+    target = lib_dir / f"{SIGNATURE_STEM}{source.suffix.lower()}"
+    temporary = target.with_name(target.name + ".tmp")
+    shutil.copyfile(source, temporary)
+    os.replace(temporary, target)
+    target.chmod(target.stat().st_mode | 0o200)
+    for other in signature_files(lib_dir.parent):  # one picture only, whatever its format
+        if other != target:
+            other.unlink(missing_ok=True)
+
+
 def write_meeting(meeting: Meeting, dest_dir: Path) -> Path:
     """Materialize the meeting as a Typst project at dest_dir.
 
@@ -182,6 +207,7 @@ def write_meeting(meeting: Meeting, dest_dir: Path) -> Path:
     for p in lib_dir.rglob("*"):
         if p.is_file():
             p.chmod(p.stat().st_mode | 0o200)
+    _install_signature(lib_dir)
     _write_text(lib_dir / "constants.typ", _render_constants(meeting))
 
     articles_dir = dest_dir / "articles"
@@ -193,6 +219,13 @@ def write_meeting(meeting: Meeting, dest_dir: Path) -> Path:
         _write_text(articles_dir / filename, _render_article(article))
 
     _write_text(dest_dir / "main.typ", _render_main(meeting, article_filenames))
+
+    # the letters follow a topic whose file got another name (its title changed, or it moved)
+    renames = {a.file: name[:-4] for name, a in zip(article_filenames, meeting.articles) if a.file and a.file != name[:-4]}
+    if renames:
+        retarget(dest_dir, renames)
+    for name, article in zip(article_filenames, meeting.articles):
+        article.file = name[:-4]
 
     # the old files go last: if anything above failed, nothing was lost
     keep = set(article_filenames)
@@ -420,6 +453,7 @@ def read_meeting(src_dir: Path) -> Meeting:
                 target=target,
                 extra=_extract_extra(text),
                 withdrawn=withdrawn,
+                file=filename[:-4] if filename.endswith(".typ") else filename,
             )
         )
 

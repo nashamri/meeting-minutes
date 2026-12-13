@@ -23,6 +23,8 @@ class Article:
     extra: str = ""
     # withdrawn in the meeting (نُسحب): kept, but its #include is commented out in main.typ
     withdrawn: bool = False
+    # the file of the topic in articles/ (without .typ), as it was read or written: the letters point to it, and follow it when a save renames it
+    file: str = ""
 
 
 @dataclass

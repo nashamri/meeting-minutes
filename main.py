@@ -347,25 +347,60 @@ def add_article_template(
 # article target input so the same body names don't have to be retyped.
 
 
-def load_known_targets() -> list[str]:
-    raw = _load_config().get("known_targets", [])
+def load_known_names(key: str) -> list[str]:
+    raw = _load_config().get(key, [])
     if not isinstance(raw, list):
         return []
     return sorted({t for t in raw if isinstance(t, str) and t.strip()})
 
 
-def add_known_targets(targets: list[str] | set[str]) -> None:
-    cleaned = {(t or "").strip() for t in targets}
+def add_known_names(key: str, names: list[str] | set[str]) -> None:
+    cleaned = {(t or "").strip() for t in names}
     cleaned.discard("")
     if not cleaned:
         return
-    existing = set(load_known_targets())
+    existing = set(load_known_names(key))
     merged = existing | cleaned
     if merged == existing:
         return
     data = _load_config()
-    data["known_targets"] = sorted(merged)
+    data[key] = sorted(merged)
     _save_config(data)
+
+
+def load_known_targets() -> list[str]:
+    return load_known_names("known_targets")
+
+
+def add_known_targets(targets: list[str] | set[str]) -> None:
+    add_known_names("known_targets", targets)
+
+
+def load_signer_name() -> str:
+    raw = _load_config().get("signer_name", "")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def save_signer_name(name: str) -> None:
+    data = _load_config()
+    data["signer_name"] = (name or "").strip()
+    _save_config(data)
+
+
+def load_signature_image() -> Path | None:
+    """The picture of the signature of the secretary (copied into every meeting folder when it is saved)."""
+    raw = _load_config().get("signature_image", "")
+    return Path(raw).expanduser() if isinstance(raw, str) and raw.strip() else None
+
+
+def save_signature_image(path: Path | str | None) -> None:
+    data = _load_config()
+    data["signature_image"] = str(path) if path else ""
+    _save_config(data)
+
+
+# the names typed in the letters: the offices and colleges they go to, and the co-authors
+LETTER_NAMES = ("letter_recipients", "letter_colleges", "letter_coauthors")
 
 
 def load_update_last_seen() -> str:

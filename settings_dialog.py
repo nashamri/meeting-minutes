@@ -21,6 +21,8 @@ from main import (
     load_font_size,
     load_look,
     load_meetings_root,
+    load_signature_image,
+    load_signer_name,
     load_title_font,
     load_title_size,
     load_ui_font,
@@ -28,10 +30,13 @@ from main import (
     save_font_size,
     save_look,
     save_meetings_root,
+    save_signature_image,
+    save_signer_name,
     save_title_font,
     save_title_size,
     save_ui_font,
 )
+from letters_io import SIGNATURE_SUFFIXES
 
 
 def open_settings_dialog(app) -> None:
@@ -45,6 +50,14 @@ def open_settings_dialog(app) -> None:
     state["look"] = load_look()
     state["ui_font"] = load_ui_font()
     root = ui.text_input(str(load_meetings_root()), fill=1, name="settings-root")
+    signer = ui.text_input(load_signer_name(), fill=1, placeholder="مثال: د. فلان بن فلان", name="settings-signer")
+    signature = ui.text_input(str(load_signature_image() or ""), fill=1, placeholder="لا توجد صورة", name="settings-signature")
+
+    def browse_signature():
+        current = Path(r.Rtext_input_get_text(signature) or str(Path.home()))
+        chosen = app.choose_file(current if current.is_dir() else current.parent, "صورة التوقيع")
+        if chosen is not None:
+            r.Rtext_input_set_text(signature, str(chosen))
 
     def browse():
         chosen = app.choose_folder(Path(r.Rtext_input_get_text(root) or str(Path.home())))
@@ -73,7 +86,13 @@ def open_settings_dialog(app) -> None:
         if not new_root:
             app.notify("الرجاء إدخال مسار صالح.", "negative")
             return
+        picture = r.Rtext_input_get_text(signature).strip()
+        if picture and (Path(picture).suffix.lower() not in SIGNATURE_SUFFIXES or not Path(picture).expanduser().is_file()):
+            app.notify("صورة التوقيع: اختر ملف صورة موجوداً (png أو jpg أو svg).", "negative")
+            return
         save_meetings_root(new_root)
+        save_signer_name(r.Rtext_input_get_text(signer))
+        save_signature_image(picture)
         save_font(state["font"])
         save_title_font(state["title_font"])
         save_font_size(clamp(body_size, DEFAULT_FONT_SIZE))
@@ -92,6 +111,12 @@ def open_settings_dialog(app) -> None:
         app.muted("مجلد الاجتماعات"),
         ui.hbox(root, ui.button("", browse, icon_name="open", style="flat", tooltip="تصفّح")),
         app.muted("الموقع الافتراضي لحفظ المحاضر الجديدة. لن تُنقل المحاضر الموجودة."),
+        app.muted("اسم أمين المجلس العلمي (يُكتب تحت التوقيع في الخطابات)"),
+        signer,
+        app.muted("صورة التوقيع"),
+        ui.hbox(signature, ui.button("", browse_signature, icon_name="open", style="flat", tooltip="اختيار صورة"),
+                ui.button("", lambda: r.Rtext_input_set_text(signature, ""), icon_name="close", style="flat", tooltip="إزالة")),
+        app.muted("تُنسخ الصورة إلى مجلد كل اجتماع عند حفظه، وتُستعمل في الخطابات. الاسم والصورة اختياريان."),
         app.muted("المظهر"),
         ui.combo(list(looks.values()), looks[state["look"]], lambda t: state.update(look=look_keys.get(t, state["look"])), name="settings-look"),
         app.muted("مسطّح: بسيط وكثيف للعمل. زجاجي: أزرار وحقول شفافة مستديرة. حسب النظام: مظهر ويندوز أو ماك أو جنوم."),

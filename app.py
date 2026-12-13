@@ -48,7 +48,8 @@ from search_dialog import open_search_dialog
 from settings_dialog import open_settings_dialog
 from spell_dialog import checker as _spell, open_spell_dialog
 from table_editor import open_table_editor
-from tabs import ARTICLES, END, FRONT, PDF, TABS
+from letters_tab import build_letters
+from tabs import ARTICLES, END, FRONT, LETTERS, PDF, TABS
 from typst_tables import find_tables
 
 _MEETING_FIELDS = (
@@ -101,6 +102,7 @@ class App:
         self.press = None  # where the mouse went down on a drag handle
         self.column_drag = None  # a column of the table editor being widened with its handle
         self.compiling = False
+        self.compiling_letters = False
         self.window = r.R_INVALID_ID
         self.bold = None
 
@@ -275,6 +277,8 @@ class App:
         r.Rswitcher_set_index(self.switcher, index)
         if index == END:
             self.build_end()  # the signature table follows the names typed in the first tab
+        elif index == LETTERS:
+            build_letters(self)  # the topics and the letters of the saved meeting
         self._build_tabs()
 
     def _periodic(self) -> None:
@@ -290,6 +294,7 @@ class App:
         self.build_articles()
         self.build_end()
         self.build_preview()
+        build_letters(self)
 
     # --- notifications and dialogs -------------------------------------------
 
@@ -1406,6 +1411,14 @@ class App:
         self.notify(f"فُتح: {logic._meeting_label_for_path(resolved)}", "positive")
         return True
 
+    def choose_file(self, start: Path, title: str) -> Path | None:
+        desc = r.RFileDialogDesc()
+        desc.parent = self.window
+        desc.title = title.encode()
+        desc.directory = str(start if start.exists() else Path.home()).encode()
+        chosen = r.Rfile_dialog_open(desc)
+        return Path(chosen) if chosen else None
+
     def choose_folder(self, start: Path) -> Path | None:
         desc = r.RFileDialogDesc()
         desc.parent = self.window
@@ -1468,6 +1481,8 @@ class App:
         self.loaded_path = destination
         add_recent_meeting(destination)
         add_known_targets([a.target for a in self.meeting.articles if a.target])
+        if self.active_tab == LETTERS:
+            build_letters(self)
         self.mark_clean()
         self._build_header()
         self.notify(f"حُفظ في: {logic._meeting_label_for_path(destination)}", "positive", 5)
@@ -1845,6 +1860,7 @@ class App:
             ("المواضيع", "Ctrl+2", r.R_KEY_2, False, lambda: self.switch_tab(ARTICLES), True),
             ("الاعتماد", "Ctrl+3", r.R_KEY_3, False, lambda: self.switch_tab(END), True),
             ("معاينة PDF", "Ctrl+4", r.R_KEY_4, False, lambda: self.switch_tab(PDF), True),
+            ("الخطابات", "Ctrl+5", r.R_KEY_5, False, lambda: self.switch_tab(LETTERS), True),
             (theme, "", None, False, self.toggle_theme, True),
             ("الإعدادات", "", None, False, self.open_settings, True),
             ("حول التطبيق", "", None, False, self.open_about, True),

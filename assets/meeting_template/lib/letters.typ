@@ -1,6 +1,26 @@
-#import "constants.typ": light-accent-color
+#import "constants.typ": light-accent-color, signer-name
 
-#let hr-letter(meeting-number, meeting-date, decision, decision-number, co-author: "") = {
+// the secretary: the title, the signature (centred in a row of its own, so the space above and below it is the same) and the name, on one axis
+#let signature-block(signature) = grid(
+  columns: (auto,),
+  align: center,
+  row-gutter: 0.2em,
+  [أمين المجلس العلمي],
+  if signature != none {
+    block(height: 2cm, align(center + horizon, image(signature, width: 6.5cm, height: 100%, fit: "contain")))
+  },
+  if signer-name != "" { signer-name },
+)
+
+#let hr-letter(
+  meeting-number,
+  meeting-date,
+  decision,
+  decision-number,
+  co-author: "",
+  recipient: "المشرف على الإدارة العامة للموارد البشرية",
+  signature: "my-signature.png",
+) = {
   set page(
     "a4",
     numbering: n => {
@@ -30,7 +50,7 @@
   set text(lang: "ar", font: "Almudid", size: 13pt, weight: "bold")
 
   [
-    سعادة المشرف على الإدارة العامة للموارد البشرية #h(1fr) سلّمه الله
+    سعادة #recipient #h(1fr) سلّمه الله
 
     السلام عليكم ورحمة الله وبركاته، وبعد:
   ]
@@ -46,8 +66,8 @@
     #set par(justify: true)
     #set text(size: 14pt)
     #decision
-    ]
-  
+  ]
+
   v(1em)
   align(center)[
     #par[
@@ -57,22 +77,26 @@
 
   v(4em)
 
-  set text(size: 13pt, font:"Almudid", weight: "bold")
+  set text(size: 13pt, font: "Almudid", weight: "bold")
   grid(
     columns: (3fr, 2fr),
-    align: (right+bottom, center),
-      [
-          #text(size: 7pt)[#co-author]
-      ],
+    align: (right + bottom, center),
     [
-      #place(dy:0.8em, dx:-5em)[أمين المجلس العلمي]\
-      #image("my-signature.png")
-      #place(dy:-1.5em, dx:-4em)[د. ناصر بن عويد الشمري]
+      #text(size: 7pt)[#co-author]
     ],
+    signature-block(signature),
   )
 }
 
-#let college-letter(meeting-number, meeting-date, decision, decision-number, college) = {
+#let college-letter(
+  meeting-number,
+  meeting-date,
+  decision,
+  decision-number,
+  college,
+  co-author: "",
+  signature: "my-signature.png",
+) = {
   set page(
     "a4",
     numbering: n => {
@@ -99,7 +123,7 @@
   )
 
   set text(lang: "ar", font: "Almudid", size: 13pt, weight: "bold")
-v(1em)
+  v(1em)
   [
     سعادة عميد كلية #college #h(1fr) سلّمه الله
 
@@ -130,14 +154,11 @@ v(1em)
   set text(font: "Almudid", size: 13pt)
   grid(
     columns: (3fr, 2fr),
-    align: (right, center),
-    [],
-    // text(size: 10pt)[خالد الشمري],
+    align: (right + bottom, center),
     [
-      #place(dy:0.8em, dx:-5em)[أمين المجلس العلمي]\
-      #image("my-signature.png")
-      #place(dy:-1.5em, dx:-4em)[د. ناصر بن عويد الشمري]
+      #text(size: 7pt)[#co-author]
     ],
+    signature-block(signature),
   )
 }
 
@@ -174,25 +195,25 @@ v(1em)
   set par(justify: true)
   table(
     columns: (3cm, 1fr),
-    align: (center+horizon, center+horizon),
+    align: (center + horizon, center + horizon),
     stroke: 0.04em,
     inset: 0.5em,
-    fill: (x, y) => if x == 0 { rgb(light-accent-color)},
+    fill: (x, y) => if x == 0 { rgb(light-accent-color) },
     [من], [*وكيل الجامعة للدراسات العليا والبحث العلمي*],
     [إلى], [*مجلس الجامعة الموقر*],
     [الموضوع], [*#title*],
     par(justify: false)[وصف مفصل للموضوع يتضمن قرارات المجالس المختصة التي تناولت الموضوع],
     [
       #align(right)[#text(size: 11pt)[
-          #body
-          - توصية المجلس العلمي بجلسته #meeting-number بتاريخ #meeting-date بـ #decision
-          *عليه، نقترح على مجلسكم الموقر مايلي:*
-          #if override-decision == "" {
-              [- #decision]
-          } else {
-              [- #override-decision]
-          }
-        ]]],
+        #body
+        - توصية المجلس العلمي بجلسته #meeting-number بتاريخ #meeting-date بـ #decision
+        *عليه، نقترح على مجلسكم الموقر مايلي:*
+        #if override-decision == "" {
+          [- #decision]
+        } else {
+          [- #override-decision]
+        }
+      ]]],
 
     [المستند النظامي],
     [

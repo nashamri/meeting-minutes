@@ -944,6 +944,92 @@ for number in range(12):
 r.Rwindow_set_size(app.window, 1000, 760)
 frames(4)
 
+# --- the letters tab
+import letters_io
+from typst_runner import find_typst
+
+app.reset_blank()
+meeting.name, meeting.number, meeting.number_num = "لجنة الخطابات", "التاسعة", "9"
+meeting.academic_year, meeting.date, meeting.time_digital = "1448هـ", "1 / 1 / 2027", "10:00"
+for title in ("أول", "ثان", "ثالث"):
+    meeting.articles.append(Article(title=title, body="نص", decision="الموافقة", legal_refs="- نظام"))
+import struct, zlib
+
+
+def _chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)) + _chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00\xff")) + _chunk(b"IEND", b"")
+picture = Path(tempfile.mkdtemp()) / "sign.png"
+picture.write_bytes(PNG)
+main.save_signer_name("د. أمين الاختبار")
+main.save_signature_image(picture)
+meeting.articles[1].withdrawn = True
+app.build_articles()
+app.switch_tab(appmodule.LETTERS)
+frames()
+check("the letters tab asks to save first", find("letters-save") != r.R_INVALID_ID)
+app.save()
+frames()
+lfolder = app.loaded_path
+check("the meeting is saved for the letters", lfolder is not None and (lfolder / "main.typ").is_file(), lfolder)
+check("the secretary's name and picture of the settings go to the meeting folder",
+      "د. أمين الاختبار" in (lfolder / "lib" / "constants.typ").read_text(encoding="utf-8") and (lfolder / "lib" / "my-signature.png").read_bytes() == PNG)
+check("no name of a person is written in the template", "ناصر" not in (Path(appmodule.__file__).parent / "assets" / "meeting_template" / "lib" / "letters.typ").read_text(encoding="utf-8"))
+app.switch_tab(appmodule.LETTERS)
+frames()
+check("the withdrawn topic has no letters", find("letter-add-hr-1") != r.R_INVALID_ID and find("letter-add-hr-2") != r.R_INVALID_ID and find("letter-add-hr-3") == r.R_INVALID_ID)
+click("letter-add-hr-1")
+click("letter-add-college-2")
+click("letter-add-uni-1")
+letters = {x.kind: x for x in letters_io.read_letters(lfolder)}
+check("three letters are written", sorted(letters) == ["college", "hr", "uni"], sorted(letters))
+check("an office letter starts with the usual office", letters["hr"].recipient == letters_io.DEFAULT_RECIPIENT, letters["hr"].recipient)
+check("a letter is named <number>_تبليغ_<recipient>_<title>", letters["hr"].file.name == f"01_تبليغ_{letters_io.DEFAULT_RECIPIENT}_أول.typ" and letters["uni"].file.name == "01_مذكرة_أول.typ", [x.file.name for x in letters.values()])
+check("the decision number is the topic's number in the minutes",
+      "[1/  #meeting-number-num / #academic-year]" in letters["hr"].file.read_text(encoding="utf-8")
+      and "[2/  #meeting-number-num / #academic-year]" in letters["college"].file.read_text(encoding="utf-8"))
+type_combo(f"coauthor-{letters['hr'].file.stem}", "س")
+type_combo(f"college-{letters['college'].file.stem}", "الهندسة")
+letters = {x.kind: x for x in letters_io.read_letters(lfolder)}
+check("what is typed is written to the letter", "س" in letters["hr"].co_author and "الهندسة" in letters["college"].recipient,
+      (letters["hr"].co_author, letters["college"].recipient))
+# a title that changes renames the file of the topic: the letters follow it
+meeting.articles[0].title = "أول معدّل"
+app.save()
+frames()
+moved = {x.kind: x for x in letters_io.read_letters(lfolder)}
+check("a letter follows its topic when the title changes", moved["hr"].article.endswith("أول معدّل") and (lfolder / "articles" / f"{moved['hr'].article}.typ").is_file(), moved["hr"].article)
+# the third topic goes first: the numbers of the letters change when the PDFs are made
+app.move_article(meeting.articles[2], 0)
+frames()
+if find_typst() is not None:
+    app.switch_tab(appmodule.LETTERS)
+    click("letters-make")
+    check("the PDFs are made", until(lambda: not app.compiling_letters and app.loaded_path == lfolder and not app.compiling, 120))
+    after = {x.kind: x for x in letters_io.read_letters(lfolder)}
+    check("the numbers follow the order of the minutes", after["hr"].number == 2 and after["college"].number == 1, (after["hr"].number, after["college"].number))
+    check("the names follow the recipient and the number", after["college"].file.name == "01_تبليغ_الهندسة_ثالث.typ" and after["hr"].file.name.startswith("02_تبليغ_") and "أول معدّل" in after["hr"].file.name, [x.file.name for x in after.values()])
+    check("and so do the PDFs", all(x.file.with_suffix(".pdf").is_file() for x in after.values()) and not list((lfolder / "letters").glob("*.tmp")))
+    check("every letter has its PDF", all(x.file.with_suffix(".pdf").is_file() for x in after.values()), [x.file.name for x in after.values()])
+    check("the names typed are remembered", "الهندسة" in main.load_known_names("letter_colleges"), main.load_known_names("letter_colleges"))
+else:
+    print("skip  no typst here: the PDFs of the letters are not made")
+# the folder of an older meeting stays as it is: a letter written by hand is read, not rewritten
+old = lfolder / "letters" / "تبليغ قديم.typ"
+old.write_text(letters_io.render(letters_io.Letter("hr", moved["hr"].article, 1, "مدير", "ع"), False).replace("recipient:", "recipient:"), encoding="utf-8")
+check("an older letter is read", any(x.file == old and x.recipient == "مدير" for x in letters_io.read_letters(lfolder)))
+kept = letters_io.read_letters(lfolder)
+old_letter = next(x for x in kept if x.file == old)
+letters_io.sync_name(old_letter, 9)
+check("an older letter keeps its name", old.is_file() and old_letter.file == old)
+junk = lfolder / "letters" / "ملاحظات.typ"
+junk.write_text("= ليس خطاباً\n", encoding="utf-8")
+check("a file that is not a letter is left alone", all(x.file != junk for x in letters_io.read_letters(lfolder)) and junk.read_text(encoding="utf-8") == "= ليس خطاباً\n")
+app.switch_tab(appmodule.FRONT)
+
+
 r.Rshutdown()
 print(f"{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

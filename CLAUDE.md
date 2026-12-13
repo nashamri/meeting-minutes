@@ -23,10 +23,18 @@ I test". They don't worry about font licences.
 
 - `main.py`: entry, config (`CONFIG_DIR`, `config.json`; atomic save, unreadable file kept as `config.json.broken-<mtime>`).
   Keys: theme, look, ui_font, font, title_font, personal_dict, article_templates, meeting_templates, recent_meetings,
-  known_targets, meetings_root, update_last_seen_version.
+  known_targets, letter_recipients, letter_colleges, letter_coauthors, signer_name, signature_image, meetings_root, update_last_seen_version.
 - `app.py` (~2000 lines): class `App`, the main UI, autosave, preview/resize, new-meeting dialog, templates.
 - `tabs.py` (`TABS`, `FRONT, ARTICLES, END, PDF`), `table_editor.py`, `spell_dialog.py`, `search_dialog.py`,
   `settings_dialog.py`: dialogs and tabs extracted from `app.py`; `App` has thin delegates.
+- `letters_tab.py` (the الخطابات tab, last: Ctrl+5) and `letters_io.py` (read/write the `letters/` folder of a meeting, no UI): a letter is a
+  small .typ that imports one topic and calls `hr-letter`/`college-letter`/`uni-letter` of `lib/letters.typ`. The decision number
+  (N / meeting number / academic year) is baked into the file; N is the topic's place in the minutes (withdrawn not counted) and is
+  refreshed when the PDFs are made. `Article.file` is the topic's file as read/written: a save that renames it retargets the letters.
+  Files made by the app are named `<N>_تبليغ_<recipient>_<title>.typ` (memo: `<N>_مذكرة_<title>.typ`) and are renamed to follow
+  recipient/title/number when the PDFs are made; any other name (older letters) is never renamed. The secretary's name
+  (`signer_name`) goes to `lib/constants.typ` and her/his picture (`signature_image`) is copied to `lib/my-signature.<ext>` on every save.
+  The `letters/` folder is never cleaned; files that are not letters are ignored.
 - `models.py` (`Meeting`, `Article`, `Member`), `typst_io.py` (read/write a meeting folder), `typst_tables.py`,
   `typst_runner.py`, `spell_check.py` (Hunspell), `underline.py`, `logic.py`, `rvui.py` (UI helpers), `recovery.py`.
 - A meeting is a folder of Typst files (`main.typ`, one file per topic, `lib/`), readable and hand-editable. Keep
