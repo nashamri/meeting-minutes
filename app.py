@@ -490,11 +490,17 @@ class App:
             self.refresh_marks()
 
         def set_year(text):
-            m.academic_year = text
+            clean = logic._digits_only(text, 4)
+            if clean != text:  # a letter, a fifth digit: it is not taken
+                r.Rtext_input_set_text(year, clean)
+            m.academic_year = clean
             self.refresh_marks()
 
         def set_number(text):
-            m.number_num = text
+            clean = logic._digits_only(text, 2)
+            if clean != text:  # a letter, a third digit: it is not taken
+                r.Rtext_input_set_text(number, clean)
+            m.number_num = clean
             logic._sync_number_word(m)
             info("number", f"يكتب في المحضر: الجلسة {m.number}" if m.number else "")
 
@@ -524,7 +530,7 @@ class App:
             set_date(text)
 
         committee = ui.combo(self.known_committees(), m.name, set_name, editable=True, name="committee")
-        year = ui.text_input(m.academic_year, set_year, name="year", placeholder="مثال: 1448هـ")
+        year = ui.text_input(m.academic_year, set_year, name="year", placeholder="مثال 1448")
         number = ui.text_input(m.number_num, set_number, name="number")
         picker = ui.date_picker(picked_date, tuple(map(int, iso.split("-"))) if iso else None, width=140, name="datepick")
         ui.add(page, ui.hbox(

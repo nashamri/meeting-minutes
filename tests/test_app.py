@@ -107,11 +107,17 @@ r.Rtext_input_set_text(find("date"), "")
 r.Rcombo_box_set_text(find("committee"), "لجنة الاختبار")
 meeting.name = "لجنة الاختبار"
 type_into("number", "7")
-type_into("year", "1448هـ")
+type_into("year", "14x4\u0668\u0647\u0640" "59")
+check("the academic year takes digits only, four at most", meeting.academic_year == "1448", meeting.academic_year)
 type_combo("time", "1:30 م")
 check("number becomes a word", meeting.number == "السابعة", meeting.number)
 check("time becomes a phrase", meeting.time == "الواحدة والنصف ظهراً", meeting.time)
 check("time is kept as 24-hour", meeting.time_digital == "13:30", meeting.time_digital)
+type_into("number", "x5\u0663" "9")
+check("the meeting number takes digits only, two at most", meeting.number_num == "75", meeting.number_num)
+r.Rtext_input_set_text(find("number"), "7")
+meeting.number_num = "7"
+logic._sync_number_word(meeting)
 note = lambda key: r.Rlabel_get_text(app.marks[key]["note"])
 check("the sentence for the minutes is shown", "الواحدة والنصف ظهراً" in note("time"), note("time"))
 for typed, expected in (("9 ص", "09:00"), ("١٣٣٠", "13:30"), ("5", "17:00"), ("12 ظهراً", "12:00"), ("8:05", "08:05"),
@@ -436,7 +442,7 @@ check("and drags back", meeting.articles == [first, second], [a.title for a in m
 
 # --- save, read back
 key(r.R_KEY_S, r.R_MOD_CTRL)
-folder = main.load_meetings_root() / "لجنة الاختبار" / "1448هـ" / "07" / "المحضر"
+folder = main.load_meetings_root() / "لجنة الاختبار" / "1448" / "07" / "المحضر"
 check("Ctrl+S wrote the meeting", (folder / "main.typ").is_file(), folder)
 check("saved means clean", not app.is_dirty())
 loaded = read_meeting(folder)
@@ -597,7 +603,7 @@ check("template restores members", [m.name for m in meeting.members] == ["د. س
 
 # --- saving over another meeting asks first
 meeting.number_num = "7"
-meeting.academic_year, meeting.date, meeting.time_digital = "1448هـ", "11 / 12 / 2026", "13:30"
+meeting.academic_year, meeting.date, meeting.time_digital = "1448", "11 / 12 / 2026", "13:30"
 before = (folder / "main.typ").read_bytes()
 app.save()
 frames()
@@ -960,7 +966,7 @@ from typst_runner import find_typst
 
 app.reset_blank()
 meeting.name, meeting.number, meeting.number_num = "لجنة الخطابات", "التاسعة", "9"
-meeting.academic_year, meeting.date, meeting.time_digital = "1448هـ", "1 / 1 / 2027", "10:00"
+meeting.academic_year, meeting.date, meeting.time_digital = "1448", "1 / 1 / 2027", "10:00"
 for title in ("أول", "ثان", "ثالث"):
     meeting.articles.append(Article(title=title, body="نص", decision="الموافقة", legal_refs="- نظام"))
 import struct, zlib

@@ -339,6 +339,14 @@ def _normalize_meeting_number(num: str) -> str:
     return stripped
 
 
+_DIGITS = str.maketrans("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9", "01234567890123456789")
+
+
+def _digits_only(text: str, limit: int) -> str:
+    """What was typed in a number field: digits only (Arabic-Indic ones become 0-9), `limit` at most."""
+    return "".join(c for c in (text or "").translate(_DIGITS) if c in "0123456789")[:limit]
+
+
 def _is_meeting_dir(src: Path) -> bool:
     """A saved meeting always has a main.typ entry point. read_meeting is
     permissive and returns an empty Meeting if files are missing, so we
