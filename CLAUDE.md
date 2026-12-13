@@ -41,7 +41,7 @@ I test". They don't worry about font licences.
   `typst_runner.py`, `spell_check.py` (Hunspell), `underline.py`, `logic.py`, `rvui.py` (UI helpers), `recovery.py`.
 - A meeting is a folder of Typst files (`main.typ`, one file per topic, `lib/`), readable and hand-editable. Keep
   reading hand-written and older meetings.
-- `patches/`: Raven patches (arabic, datepick, dragtip, harfbuzz, pdflinks, scrollbars, wrap, zspell), applied in
+- `patches/`: Raven patches (arabic, datepick, dragtip, harfbuzz, menu, pdflinks, scrollbars, wrap, zspell), applied in
   alphabetical order, listed in `raven.nix`; Raven version pinned in `packaging/raven.json`.
 
 ## Rules that came from real bugs

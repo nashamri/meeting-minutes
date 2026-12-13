@@ -63,6 +63,7 @@ listed in `raven.nix`. The Raven version is pinned in `packaging/raven.json`.
 | `raven-zspell.patch` | a spell checker supplied by the application; underlines under Arabic |
 | `raven-datepick.patch` | choosing the day the date picker already shows still tells the application |
 | `raven-dragtip.patch` | the label of a drag is beside the pointer on the side the text reads from, and inside the window |
+| `raven-menu.patch` | in menus of the platform looks (native look) right to left, the text keeps a margin from the edge it starts at, and icons, checks and shortcuts are on the mirrored sides |
 | `raven-pdflinks.patch` | a click on a link of the PDF viewer opens the address or goes to the page |
 | `raven-scrollbars.patch` | the bars of a scroll box can be pressed where they cover a field or a button |
 

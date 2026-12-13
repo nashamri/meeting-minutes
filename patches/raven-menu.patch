@@ -1,0 +1,32 @@
+--- a/src/widgets/menu.c
++++ b/src/widgets/menu.c
+@@ -464,9 +464,12 @@
+ 		if (child->cls->type == R_WIDGET_MENU_ITEM && ((rvn_menu_item_t*)child)->has_icon) {
+ 			const rvn_menu_item_t* item = (const rvn_menu_item_t*)child;
+ 			rvn_color_t tint = rvn_icon_tint(item->icon, item->icon_tint, look.foreground, rvn_rgba(1.0f, 1.0f, 1.0f, enabled ? 1.0f : 0.45f));
+-			rvn_paint_image(painter, rvn_rect(row.x + 12.0f, floorf(row.y + (row.h - 16.0f) * 0.5f), 16.0f, 16.0f), item->icon, item->icon_uv, tint, 0.0f);
++			/* right to left the icon, like the text, is at the right */
++			rvn_paint_image(painter, rvn_rect(painter->rtl ? row.x + row.w - 28.0f : row.x + 12.0f, floorf(row.y + (row.h - 16.0f) * 0.5f), 16.0f, 16.0f), item->icon, item->icon_uv, tint, 0.0f);
+ 		}
+-		rvn_paint_text_in(painter, R_INVALID_ID, font_size, rvn_rect(row.x + text_x, row.y, row.w - text_x, row.h), 0.0f,
++		/* right to left the text ends at the right of its box: the gutter is at the right, and the other side keeps a margin too */
++		rvn_paint_text_in(painter, R_INVALID_ID, font_size,
++			painter->rtl ? rvn_rect(row.x + 12.0f, row.y, row.w - text_x - 12.0f, row.h) : rvn_rect(row.x + text_x, row.y, row.w - text_x, row.h), 0.0f,
+ 			rvn_menu_entry_text(child), -1, look.foreground);
+ 		if (child->cls->type == R_WIDGET_MENU) {
+ 			rvn_platform_paint_chevron(painter, widget, row.x + row.w - 16.0f, row.y + row.h * 0.5f, 12.0f, 0.0f, secondary);
+@@ -474,12 +477,13 @@
+ 			rvn_menu_item_t* item = (rvn_menu_item_t*)child;
+ 			if (item->checked) {
+ 				float cx = family == RVN_FAMILY_MACOS ? row.x + 11.0f : 20.0f + row.x;
++				if (painter->rtl) cx = row.x + row.w - (cx - row.x);
+ 				if (!rvn_paint_look_icon(painter, widget, 0xE73E, cx, row.y + row.h * 0.5f, 12.0f, look.foreground)) {
+ 					rvn_paint_icon(painter, RVN_ICON_CHECK, cx, row.y + row.h * 0.5f, 9.0f, look.foreground);
+ 				}
+ 			}
+ 			if (rvn_menu_shortcut_text(item)) {
+-				rvn_paint_text_in(painter, R_INVALID_ID, font_size - 2.0f, rvn_rect(row.x, row.y, row.w - 12.0f, row.h), 1.0f,
++				rvn_paint_text_in(painter, R_INVALID_ID, font_size - 2.0f, painter->rtl ? rvn_rect(row.x + 12.0f, row.y, row.w - 12.0f, row.h) : rvn_rect(row.x, row.y, row.w - 12.0f, row.h), 1.0f,
+ 					rvn_menu_shortcut_text(item), -1, secondary);
+ 			}
+ 		}
