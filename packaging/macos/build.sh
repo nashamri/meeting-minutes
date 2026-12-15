@@ -11,8 +11,8 @@ export MACOSX_DEPLOYMENT_TARGET=12.0
 
 harfbuzz_version=14.5.1  # the one of flake.lock's nixpkgs
 harfbuzz_sha256=7e2fa4e8c7c98e8d8140671f5772542afaaa6acccfbd746506886b6d85f7f8d6
-hunspell_version=1.7.2
-hunspell_sha256=11ddfa39afe28c28539fe65fc4f1592d410c1e9b6dd7d8a91ca25d85e9ec65b8
+hunspell_version=1.7.5  # the one of nixpkgs (Linux and Windows)
+hunspell_sha256=833ee0cb129f7b933def265ea907f9ba4d0cfc5b52d838678eafceeec1adaa53
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -55,7 +55,7 @@ cp "$work/raven-src/LICENSE" "$res/raven/LICENSE.txt"
 
 # --- Hunspell -----------------------------------------------------------------
 echo "== libhunspell.dylib"
-curl -fsSL -o "$work/hunspell.tar.gz" "https://github.com/hunspell/hunspell/releases/download/v$hunspell_version/hunspell-$hunspell_version.tar.gz"
+curl -fsSL -o "$work/hunspell.tar.gz" "https://github.com/hunspell/hunspell/archive/v$hunspell_version.tar.gz"
 echo "$hunspell_sha256  $work/hunspell.tar.gz" | shasum -a 256 -c --quiet
 mkdir "$work/hunspell"
 tar -xzf "$work/hunspell.tar.gz" -C "$work/hunspell" --strip-components=1
