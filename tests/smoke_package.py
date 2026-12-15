@@ -57,6 +57,11 @@ def spell() -> None:
     import spell_check
 
     inside_package(os.environ.get("HUNSPELL_LIBRARY"), "the Hunspell library")
+    try:  # the reason, which is_available() hides
+        with spell_check._lock:
+            spell_check._get_checker()
+    except Exception as error:
+        raise AssertionError(f"Hunspell: {type(error).__name__}: {error} (library {os.environ.get('HUNSPELL_LIBRARY')}, dictionary {spell_check._DICTIONARY})") from error
     expect(spell_check.is_available(), "Hunspell or the Arabic dictionary is missing")
     expect(spell_check.check_text("مممممممم", set()), "a word that is not a word was not flagged")
     expect(not spell_check.check_text("السلام عليكم", set()), "a right word was flagged")
