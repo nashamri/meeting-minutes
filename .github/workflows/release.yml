@@ -80,9 +80,26 @@ jobs:
           path: dist/meeting-minutes-windows.zip
           if-no-files-found: error
 
+  # --- the macOS app (Apple Silicon), built on a Mac runner -------------------------------------------
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: brew install cmake ninja pkg-config uv
+      - name: Build
+        run: packaging/macos/build.sh
+      - name: Start the packaged app (every module, Hunspell, Typst, PDFium, Raven)
+        run: tests/smoke_package_macos.sh dist/meeting-minutes-macos-arm64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/meeting-minutes-macos-arm64.zip
+          if-no-files-found: error
+
   # --- the release: only when the tests and both builds succeeded -----------------------------------
   release:
-    needs: [test, linux, windows]
+    needs: [test, linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -96,5 +113,6 @@ jobs:
           files: |
             dist/meeting-minutes-x86_64.AppImage
             dist/meeting-minutes-windows.zip
+            dist/meeting-minutes-macos-arm64.zip
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}

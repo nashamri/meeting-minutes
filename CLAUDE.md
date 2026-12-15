@@ -61,9 +61,10 @@ I test". They don't worry about font licences.
 ## Packaging and CI
 
 - Linux AppImage (`packaging/linux/build.sh`, zig cc + uv Python) and Windows zip cross-built on Linux
-  (`packaging/windows/build.sh`). PDFium via `scripts/fetch-pdfium.sh`, Typst via `scripts/fetch-typst.sh`.
-  macOS and arm64 are deliberately deferred (user decision); a Mac would be needed to test.
-- Package checks: `tests/smoke_package.sh <AppImage>` (runs `tests/smoke_package.py` via `MEETING_MINUTES_ENTRY`) and
+  (`packaging/windows/build.sh`); the macOS arm64 app (`packaging/macos/build.sh`, `launcher.c` embeds the bundle's Python so the Dock
+  shows the app) is built natively on a `macos-14` CI job and signed ad hoc (no Apple developer account), zipped with `ditto`. Intel Macs are not supported (user decision). Untested on real hardware until a tester reports. PDFium via `scripts/fetch-pdfium.sh`, Typst via `scripts/fetch-typst.sh`.
+  Windows arm64 is deferred. A tester with a Mac checks the macOS builds ('v2.3.0-rc1' is the first).
+- Package checks: `tests/smoke_package_macos.sh <zip>`, `tests/smoke_package.sh <AppImage>` (runs `tests/smoke_package.py` via `MEETING_MINUTES_ENTRY`) and
   `tests/check_windows_zip.sh <zip>`.
 - CI (`.github/workflows/release.yml`) runs ONLY on pushed `v*` tags: test (lavapipe) -> linux + windows builds with
   smoke checks -> GitHub release. A hyphenated tag (`-rc1`) is a pre-release; the app's update check uses the latest
@@ -71,11 +72,11 @@ I test". They don't worry about font licences.
   `flake.lock` rev through `NIX_PATH`.
 - **Release**: bump `version` in `pyproject.toml` (line 3) and `uv.lock` (line 24); commit; push `main`;
   `git tag vX.Y.Z`; `git push origin vX.Y.Z`; `gh run watch <id>`. Ask before tagging or deleting tags/releases.
-- Current state: v2.1.1 tagged (the letters tab and the settings for the secretary's name and signature came with 2.1.0). The
+- Current state: v2.2.1 released; v2.3.0-rc1 (macOS arm64) is in testing. Before that: v2.1.1 tagged (the letters tab and the settings for the secretary's name and signature came with 2.1.0). The
   `v2.0.2-rc1` pre-release and tag were deleted. The Node 24 action bumps have run fine in CI since v2.0.2.
 
 ## Open ideas (offered, not started)
 
 LICENSE file (none yet), release description, carry forward unfinished topics, decisions list across meetings, export
 options, per-cell bold in the table editor, last-saved indicator, `letters.typ` hard-codes "المجلس العلمي", further
-`app.py` splitting (preview/resize, templates), arm64 and macOS, Windows signing.
+`app.py` splitting (preview/resize, templates), Windows arm64, Apple signing/notarization (needs a paid account).

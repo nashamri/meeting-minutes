@@ -15,11 +15,12 @@ Download the latest release from the [Releases](https://github.com/nashamri/meet
 | --- | --- |
 | Windows 10 / 11 (64-bit) | `meeting-minutes-windows.zip`: unzip the whole folder and run `meeting-minutes.exe` |
 | Linux (x86_64) | `meeting-minutes-x86_64.AppImage`: `chmod +x` it and run it |
+| macOS 12 or later, Apple Silicon (M1 and newer) | `meeting-minutes-macos-arm64.zip`: unzip it, move "Meeting Minutes.app" to Applications (testing build) |
 
 - The Windows program is not signed: if Windows warns, choose "More info", then "Run anyway".
 - On Linux the app needs a Vulkan driver (the `vulkan-loader` or `libvulkan1` package and the driver of the graphics
   card, which most distributions have already). It runs on any distribution from 2018 on.
-- There is no macOS or arm64 build yet.
+- The Mac app is not signed by an Apple developer. macOS will refuse to open it at first: run `xattr -cr "/Applications/Meeting Minutes.app"` in the Terminal once (or right-click the app, choose Open, then Open again; or allow it in System Settings, Privacy & Security). Intel Macs are not supported.
 
 The app looks for updates at start and shows a button when a newer release exists.
 
@@ -72,8 +73,10 @@ listed in `raven.nix`. The Raven version is pinned in `packaging/raven.json`.
 ```sh
 packaging/linux/build.sh     # dist/meeting-minutes-x86_64.AppImage
 packaging/windows/build.sh   # dist/meeting-minutes-windows.zip (cross-built on Linux)
+packaging/macos/build.sh     # dist/meeting-minutes-macos-arm64.zip (on a Mac with Apple Silicon)
 ```
 
 Both need Nix, build Raven and HarfBuzz with `zig cc`, and bundle a standalone Python, Typst, Hunspell and PDFium.
 The AppImage is built against glibc 2.28; the Vulkan, Wayland and keyboard libraries and the graphics drivers are the
 system's.
+The Mac app is built on a Mac (Cocoa and Metal need Apple's SDK): CI uses a `macos-14` runner. It is signed ad hoc only.

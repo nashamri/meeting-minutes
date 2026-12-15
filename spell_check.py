@@ -40,7 +40,7 @@ def _trim_to_word_chars(s: str) -> tuple[int, int]:
 
 
 def _library() -> ctypes.CDLL:
-    candidates = [os.environ.get("HUNSPELL_LIBRARY"), str(_ROOT / "hunspell.dll"), str(_ROOT / "libhunspell.so"),
+    candidates = [os.environ.get("HUNSPELL_LIBRARY"), str(_ROOT / "hunspell.dll"), str(_ROOT / "libhunspell.so"), str(_ROOT / "libhunspell.dylib"),
                   ctypes.util.find_library("hunspell"), ctypes.util.find_library("hunspell-1.7")]
     for candidate in candidates:
         if candidate:
