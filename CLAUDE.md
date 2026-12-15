@@ -62,7 +62,7 @@ I test". They don't worry about font licences.
 
 - Linux AppImage (`packaging/linux/build.sh`, zig cc + uv Python) and Windows zip cross-built on Linux
   (`packaging/windows/build.sh`); the macOS arm64 app (`packaging/macos/build.sh`, `launcher.c` embeds the bundle's Python so the Dock
-  shows the app) is built natively on a `macos-15` CI job and signed ad hoc (no Apple developer account), zipped with `ditto`. Intel Macs are not supported (user decision). Untested on real hardware until a tester reports. PDFium via `scripts/fetch-pdfium.sh`, Typst via `scripts/fetch-typst.sh`.
+  shows the app) is built natively on a `macos-26` CI job and signed ad hoc (no Apple developer account), zipped with `ditto`. Intel Macs are not supported (user decision). Untested on real hardware until a tester reports. PDFium via `scripts/fetch-pdfium.sh`, Typst via `scripts/fetch-typst.sh`.
   Windows arm64 is deferred. A tester with a Mac checks the macOS builds ('v2.3.0-rc1' is the first).
 - Package checks: `tests/smoke_package_macos.sh <zip>`, `tests/smoke_package.sh <AppImage>` (runs `tests/smoke_package.py` via `MEETING_MINUTES_ENTRY`) and
   `tests/check_windows_zip.sh <zip>`.
