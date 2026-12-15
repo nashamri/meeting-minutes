@@ -79,4 +79,4 @@ packaging/macos/build.sh     # dist/meeting-minutes-macos-arm64.zip (on a Mac wi
 Both need Nix, build Raven and HarfBuzz with `zig cc`, and bundle a standalone Python, Typst, Hunspell and PDFium.
 The AppImage is built against glibc 2.28; the Vulkan, Wayland and keyboard libraries and the graphics drivers are the
 system's.
-The Mac app is built on a Mac (Cocoa and Metal need Apple's SDK): CI uses a `macos-14` runner. It is signed ad hoc only.
+The Mac app is built on a Mac (Cocoa and Metal need Apple's SDK): CI uses a `macos-15` runner. It is signed ad hoc only.
