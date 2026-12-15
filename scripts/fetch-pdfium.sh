@@ -23,7 +23,7 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL -o "$tmp/$archive" "https://github.com/bblanchon/pdfium-binaries/releases/download/$tag/$archive"
-echo "$sha256  $tmp/$archive" | sha256sum -c --quiet
+if command -v sha256sum >/dev/null; then echo "$sha256  $tmp/$archive" | sha256sum -c --quiet; else echo "$sha256  $tmp/$archive" | shasum -a 256 -c --quiet; fi
 tar -xzf "$tmp/$archive" -C "$tmp" "$library" LICENSE
 cp "$tmp/$library" "$tmp/LICENSE" "$dest/"
 echo "$dest/$(basename "$library")"
