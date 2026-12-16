@@ -15,12 +15,29 @@ Download the latest release from the [Releases](https://github.com/nashamri/meet
 | --- | --- |
 | Windows 10 / 11 (64-bit) | `meeting-minutes-windows.zip`: unzip the whole folder and run `meeting-minutes.exe` |
 | Linux (x86_64) | `meeting-minutes-x86_64.AppImage`: `chmod +x` it and run it |
-| macOS 12 or later, Apple Silicon (M1 and newer) | `meeting-minutes-macos-arm64.zip`: unzip it, move "Meeting Minutes.app" to Applications (testing build) |
+| macOS 12 or later, Apple Silicon (M1 and newer) | `meeting-minutes-macos-arm64.zip`: unzip it, move "Meeting Minutes.app" to Applications (Intel Macs are not supported) |
 
 - The Windows program is not signed: if Windows warns, choose "More info", then "Run anyway".
 - On Linux the app needs a Vulkan driver (the `vulkan-loader` or `libvulkan1` package and the driver of the graphics
   card, which most distributions have already). It runs on any distribution from 2018 on.
-- The Mac app is not signed by an Apple developer. macOS will refuse to open it at first: run `xattr -cr "/Applications/Meeting Minutes.app"` in the Terminal once (or right-click the app, choose Open, then Open again; or allow it in System Settings, Privacy & Security). Intel Macs are not supported.
+
+### Running the app on a Mac
+
+The Mac app is not signed by an Apple developer (that needs a paid account), so macOS blocks it the first time. Once:
+
+1. Download `meeting-minutes-macos-arm64.zip` from the Releases page and unzip it (double-click it in Finder).
+2. Drag **Meeting Minutes.app** to the **Applications** folder.
+3. Open the Terminal (Applications, Utilities) and run this once to remove the block that macOS puts on downloaded files:
+
+   ```sh
+   xattr -cr "/Applications/Meeting Minutes.app"
+   ```
+
+4. Open the app from Applications or Launchpad. From then on it opens like any other app.
+
+If you prefer not to use the Terminal: open the app once (macOS refuses), then go to **System Settings, Privacy & Security**, scroll down to the message about "Meeting Minutes" and choose **Open Anyway**. On older versions of macOS, right-click the app, choose **Open**, then **Open** again.
+
+The app needs a Mac with Apple Silicon (M1 or newer) and macOS 12 or later. If it closes right away, run `/Applications/Meeting\ Minutes.app/Contents/MacOS/meeting-minutes` in the Terminal and send the messages it prints with a bug report.
 
 The app looks for updates at start and shows a button when a newer release exists.
 

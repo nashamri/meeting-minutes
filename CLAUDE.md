@@ -63,7 +63,7 @@ I test". They don't worry about font licences.
 - Linux AppImage (`packaging/linux/build.sh`, zig cc + uv Python) and Windows zip cross-built on Linux
   (`packaging/windows/build.sh`); the macOS arm64 app (`packaging/macos/build.sh`, `launcher.c` embeds the bundle's Python so the Dock
   shows the app) is built natively on a `macos-latest` CI job and signed ad hoc (no Apple developer account), zipped with `ditto`. Intel Macs are not supported (user decision). Untested on real hardware until a tester reports. PDFium via `scripts/fetch-pdfium.sh`, Typst via `scripts/fetch-typst.sh`.
-  Windows arm64 is deferred. A tester with a Mac checks the macOS builds ('v2.3.0-rc1' is the first).
+  Windows arm64 is deferred. A tester with a Mac checks the macOS builds.
 - Package checks: `tests/smoke_package_macos.sh <zip>`, `tests/smoke_package.sh <AppImage>` (runs `tests/smoke_package.py` via `MEETING_MINUTES_ENTRY`) and
   `tests/check_windows_zip.sh <zip>`.
 - CI (`.github/workflows/release.yml`) runs ONLY on pushed `v*` tags: test (lavapipe) -> linux + windows builds with
@@ -72,7 +72,7 @@ I test". They don't worry about font licences.
   `flake.lock` rev through `NIX_PATH`.
 - **Release**: bump `version` in `pyproject.toml` (line 3) and `uv.lock` (line 24); commit; push `main`;
   `git tag vX.Y.Z`; `git push origin vX.Y.Z`; `gh run watch <id>`. Ask before tagging or deleting tags/releases.
-- Current state: v2.2.1 released; v2.3.0-rc1 (macOS arm64) is in testing. Before that: v2.1.1 tagged (the letters tab and the settings for the secretary's name and signature came with 2.1.0). The
+- Current state: v2.3.0 released with the first macOS arm64 build (rc7 passed the package smoke test; real-window behaviour on a Mac depends on a tester). The macOS CI job sometimes gets no runner ("capacity"): rerun it with `gh run rerun <id> --failed`; `macos-14` is rejected for this repo. Before that: v2.1.1 tagged (the letters tab and the settings for the secretary's name and signature came with 2.1.0). The
   `v2.0.2-rc1` pre-release and tag were deleted. The Node 24 action bumps have run fine in CI since v2.0.2.
 
 ## Open ideas (offered, not started)
