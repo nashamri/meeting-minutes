@@ -1007,6 +1007,12 @@ letters = {x.kind: x for x in letters_io.read_letters(lfolder)}
 check("three letters are written", sorted(letters) == ["college", "hr", "uni"], sorted(letters))
 check("an office letter starts with the usual office", letters["hr"].recipient == letters_io.DEFAULT_RECIPIENT, letters["hr"].recipient)
 check("a letter is named <number>_تبليغ_<recipient>_<title>", letters["hr"].file.name == f"01_تبليغ_{letters_io.DEFAULT_RECIPIENT}_أول.typ" and letters["uni"].file.name == "01_مذكرة_أول.typ", [x.file.name for x in letters.values()])
+long_title = " ".join(["عنوان"] * 15 + ["طويل"])
+for kind, recipient in (("hr", " ".join(["جهة"] * 12)), ("college", "كلية " + " ".join(["الدراسات"] * 8)), ("uni", "")):
+    long_letter = letters_io.Letter(kind, "01_" + long_title, 1, recipient, "")
+    long_name = letters_io.scheme_name(long_letter)
+    check(f"the name of a long {kind} letter is cut", len(long_name) <= letters_io.MAX_NAME + 4 and len(long_name.encode("utf-8")) <= 210 and long_name.endswith(".typ") and not long_name.endswith("_.typ"), (len(long_name), long_name))
+    check(f"and it still starts with the number and the word of its kind ({kind})", long_name.startswith("01_") and ("_مذكرة" if kind == "uni" else "_تبليغ") in long_name, long_name)
 check("the decision number is the topic's number in the minutes",
       "[1/  #meeting-number-num / #academic-year]" in letters["hr"].file.read_text(encoding="utf-8")
       and "[2/  #meeting-number-num / #academic-year]" in letters["college"].file.read_text(encoding="utf-8"))

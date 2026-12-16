@@ -150,13 +150,34 @@ def _part(text: str, words: int) -> str:
     return " ".join(text.split()[:words])
 
 
+MAX_NAME = 100  # characters of a file's name without .typ: Arabic takes two bytes a letter, a name may have 255 bytes
+MAX_TARGET = 45  # of them for the recipient
+MAX_BYTES = 200  # of UTF-8, to leave room for ".pdf" and " (2)"
+
+
+def _clip(text: str, limit: int) -> str:
+    """The text cut to at most `limit` characters (and MAX_BYTES bytes), at the end of a word when one is near."""
+    text = text.strip()
+    cut = text[: max(limit, 0)]
+    while len(cut.encode("utf-8")) > MAX_BYTES:
+        cut = cut[:-1]
+    if len(cut) == len(text):
+        return text
+    space = cut.rfind(" ")
+    if text[len(cut)] != " " and space > len(cut) // 2:
+        cut = cut[:space]
+    return cut.rstrip(" _")
+
+
 def scheme_name(letter: Letter, number: int | None = None) -> str:
-    """<number of the topic>_تبليغ_<recipient>_<title of the topic>.typ (a memo: <number>_مذكرة_<title>.typ)."""
+    """<number of the topic>_تبليغ_<recipient>_<title of the topic>.typ (a memo: <number>_مذكرة_<title>.typ).
+    A long recipient or title is cut, so that the name (and the one of the PDF) stays a reasonable length."""
     number = letter.number if number is None else number
     title = re.sub(r"^\d+_", "", letter.article)
-    target = _part(letter.recipient, 6) if letter.kind != UNI else ""
-    parts = [f"{number:02d}", KINDS[letter.kind][2], target, _part(title, 15)]
-    return "_".join(p for p in parts if p) + ".typ"
+    target = _clip(_part(letter.recipient, 6), MAX_TARGET) if letter.kind != UNI else ""
+    head = "_".join(p for p in [f"{number:02d}", KINDS[letter.kind][2], target] if p)
+    name = "_".join(p for p in [head, _clip(_part(title, 15), MAX_NAME - len(head) - 1)] if p)
+    return _clip(name, MAX_NAME) + ".typ"
 
 
 def _free(folder: Path, name: str, own: Path | None = None) -> Path:

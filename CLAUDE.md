@@ -72,7 +72,7 @@ I test". They don't worry about font licences.
   `flake.lock` rev through `NIX_PATH`.
 - **Release**: bump `version` in `pyproject.toml` (line 3) and `uv.lock` (line 24); commit; push `main`;
   `git tag vX.Y.Z`; `git push origin vX.Y.Z`; `gh run watch <id>`. Ask before tagging or deleting tags/releases.
-- Current state: v2.3.0 released with the first macOS arm64 build (rc7 passed the package smoke test; real-window behaviour on a Mac depends on a tester). The macOS CI job sometimes gets no runner ("capacity"): rerun it with `gh run rerun <id> --failed`; `macos-14` is rejected for this repo. Before that: v2.1.1 tagged (the letters tab and the settings for the secretary's name and signature came with 2.1.0). The
+- Current state: v2.3.1 released; v2.3.0 had the first macOS arm64 build (rc7 passed the package smoke test; real-window behaviour on a Mac depends on a tester). The macOS CI job sometimes gets no runner ("capacity"): rerun it with `gh run rerun <id> --failed`; `macos-14` is rejected for this repo. Before that: v2.1.1 tagged (the letters tab and the settings for the secretary's name and signature came with 2.1.0). The
   `v2.0.2-rc1` pre-release and tag were deleted. The Node 24 action bumps have run fine in CI since v2.0.2.
 
 ## Open ideas (offered, not started)

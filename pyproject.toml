@@ -1,6 +1,6 @@
 [project]
 name = "meeting-minutes"
-version = "2.3.0"
+version = "2.3.1"
 description = "Capture and summarize meeting minutes (native interface, drawn by Raven)"
 requires-python = ">=3.12"
 dependencies = [
